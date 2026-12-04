@@ -686,12 +686,171 @@
       }
     }
   
+    celestialMotif(B, cx, cy, R, rot, e, a) {
+      const s = this.spr(a / 760, 8, 13);
+      if (s <= 0.001 || R < 2) return;
+      const r = R * Math.min(1.08, s);
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+      const lw = Math.max(0.8, r * 0.055);
+      const variant = e.id % 3;
+
+      if (variant === 0) {
+        // Crescent moon with inner highlight + orbit dots
+        const pts = [];
+        for (let k = 0; k <= 14; k++) {
+          const th = -Math.PI * 0.72 + (k / 14) * Math.PI * 1.44;
+          pts.push(T(Math.cos(th) * r * 0.88, Math.sin(th) * r * 0.88));
+        }
+        for (let k = 14; k >= 0; k--) {
+          const th = -Math.PI * 0.72 + (k / 14) * Math.PI * 1.44;
+          pts.push(T(Math.cos(th) * r * 0.56 + r * 0.34, Math.sin(th) * r * 0.72));
+        }
+        B.fill(pts, this.cc.red);
+        if (r >= 10) B.stroke(pts, this.cc.line, lw * 0.7);
+      } else {
+        // 4-point concave editorial star + faint orbit halo
+        const R1 = r * 0.96, r1 = r * 0.28;
+        const pts = [];
+        for (let k = 0; k < 8; k++) {
+          const th = (k / 8) * Math.PI * 2;
+          const rad = (k % 2 === 0) ? R1 : r1;
+          pts.push(T(Math.cos(th) * rad, Math.sin(th) * rad));
+        }
+        B.fill(pts, variant === 1 ? this.cc.red : this.cc.line);
+        if (r >= 10) {
+          const ring = [];
+          for (let k = 0; k <= 18; k++) {
+            const th = (k / 18) * Math.PI * 2;
+            ring.push(T(Math.cos(th) * r * 0.58, Math.sin(th) * r * 0.58));
+          }
+          B.stroke(ring, variant === 1 ? this.cc.line : this.cc.red, lw * 0.65);
+        }
+      }
+    }
+
+    sparkMotif(B, cx, cy, R, rot, e, a) {
+      const s = this.spr(a / 620, 9, 15);
+      if (s <= 0.001 || R < 2) return;
+      const r = R * Math.min(1.1, s);
+      const cr = Math.cos(rot + e.ph1), sr = Math.sin(rot + e.ph1);
+      const T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+      const lw = Math.max(0.9, r * 0.06);
+
+      // Sharp electric starburst polygon
+      const spikes = 7 + (e.id % 3);
+      const pts = [];
+      for (let k = 0; k < spikes * 2; k++) {
+        const th = (k / (spikes * 2)) * Math.PI * 2;
+        const rr = (k % 2 === 0) ? r * (0.85 + 0.25 * Math.sin(k + e.ph2)) : r * 0.26;
+        pts.push(T(Math.cos(th) * rr, Math.sin(th) * rr));
+      }
+      B.fill(pts, this.cc.red);
+      if (r >= 10) {
+        const core = [T(0, -r * 0.42), T(r * 0.34, 0), T(0, r * 0.42), T(-r * 0.34, 0)];
+        B.fill(core, this.cc.line);
+        B.stroke([...core, core[0]], this.cc.blue, lw * 0.7);
+      }
+    }
+
+    musicMotif(B, cx, cy, R, rot, e, a) {
+      const s = this.spr(a / 740, 8, 13);
+      if (s <= 0.001 || R < 2) return;
+      const r = R * Math.min(1.08, s);
+      const cr = Math.cos(rot * 0.45), sr = Math.sin(rot * 0.45);
+      const T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+      const lw = Math.max(1.1, r * 0.085);
+
+      // Tilted oval note head
+      const head = [];
+      for (let k = 0; k < 16; k++) {
+        const th = (k / 16) * Math.PI * 2;
+        const lx = Math.cos(th) * r * 0.38, ly = Math.sin(th) * r * 0.26;
+        head.push(T(-r * 0.16 + lx * 0.9 - ly * 0.4, r * 0.44 + lx * 0.4 + ly * 0.9));
+      }
+      B.fill(head, this.cc.red);
+      // Note stem + curly flag
+      const stemTop = T(r * 0.14, -r * 0.68);
+      B.stroke([T(r * 0.14, r * 0.36), stemTop], this.cc.line, lw);
+      if (e.id % 2 === 0) {
+        B.stroke([
+          stemTop,
+          T(r * 0.56, -r * 0.42),
+          T(r * 0.62, -r * 0.06),
+          T(r * 0.42, r * 0.14)
+        ], this.cc.red, lw * 0.95);
+      } else {
+        // Beamed double eighth note
+        const head2 = [];
+        for (let k = 0; k < 14; k++) {
+          const th = (k / 14) * Math.PI * 2;
+          head2.push(T(r * 0.48 + Math.cos(th) * r * 0.3, r * 0.28 + Math.sin(th) * r * 0.22));
+        }
+        B.fill(head2, this.cc.red);
+        const top2 = T(r * 0.72, -r * 0.78);
+        B.stroke([T(r * 0.72, r * 0.22), top2], this.cc.line, lw);
+        B.stroke([stemTop, top2], this.cc.red, lw * 1.4);
+      }
+    }
+
+    heartMotif(B, cx, cy, R, rot, e, a) {
+      const s = this.spr(a / 760, 7.5, 13);
+      if (s <= 0.001 || R < 2) return;
+      const r = R * Math.min(1.08, s) * 0.9;
+      const cr = Math.cos(rot * 0.6), sr = Math.sin(rot * 0.6);
+      const T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+      const lw = Math.max(0.85, r * 0.06);
+      const pts = [];
+      for (let k = 0; k < 26; k++) {
+        const t = (k / 26) * Math.PI * 2;
+        const hx = 16 * Math.pow(Math.sin(t), 3);
+        const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        pts.push(T((hx / 16) * r, (hy / 16) * r));
+      }
+      B.fill(pts, this.cc.red);
+      if (r >= 10) {
+        B.stroke([
+          T(-r * 0.5, -r * 0.18),
+          T(-r * 0.34, -r * 0.42),
+          T(-r * 0.14, -r * 0.38)
+        ], this.cc.line, lw);
+      }
+    }
+
+    autumnMotif(B, cx, cy, R, rot, e, a) {
+      const s = this.spr(a / 820, 8, 13);
+      if (s <= 0.001 || R < 2) return;
+      const r = R * Math.min(1.08, s);
+      const cr = Math.cos(rot + e.ph1 * 0.4), sr = Math.sin(rot + e.ph1 * 0.4);
+      const T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+      const lw = Math.max(0.8, r * 0.045);
+
+      // 5-lobed sculpted maple leaf
+      const lobes = [
+        [0, -0.95], [0.22, -0.45], [0.85, -0.45], [0.42, -0.05],
+        [0.72, 0.45], [0.16, 0.35], [0, 0.72], [-0.16, 0.35],
+        [-0.72, 0.45], [-0.42, -0.05], [-0.85, -0.45], [-0.22, -0.45]
+      ];
+      B.fill(lobes.map(([x, y]) => T(x * r, y * r)), this.cc.red);
+      if (r >= 10) {
+        B.stroke([T(0, 0.85 * r), T(0, -0.78 * r)], this.cc.line, lw);
+        B.stroke([T(0, 0.1 * r), T(0.65 * r, -0.35 * r)], this.cc.line, lw * 0.75);
+        B.stroke([T(0, 0.1 * r), T(-0.65 * r, -0.35 * r)], this.cc.line, lw * 0.75);
+      }
+    }
+
     drawFlower(B, cx, cy, R, rot, e, a, style) {
       let kind = style || 'rose';
       if (kind === 'mixed') {
         const kinds = ['rose', 'lotus', 'sakura', 'tulip', 'daisy'];
         kind = kinds[e.id % kinds.length];
       }
+      if (kind === 'none') return;
+      if (kind === 'celestial') return this.celestialMotif(B, cx, cy, R, rot, e, a);
+      if (kind === 'sparks') return this.sparkMotif(B, cx, cy, R, rot, e, a);
+      if (kind === 'music') return this.musicMotif(B, cx, cy, R, rot, e, a);
+      if (kind === 'hearts') return this.heartMotif(B, cx, cy, R, rot, e, a);
+      if (kind === 'autumn') return this.autumnMotif(B, cx, cy, R, rot, e, a);
       if (kind === 'lotus') return this.lotus(B, cx, cy, R, rot, e, a);
       if (kind === 'sakura') return this.sakura(B, cx, cy, R, rot, e, a);
       if (kind === 'tulip') return this.tulip(B, cx, cy, R, rot, e, a);
@@ -1008,22 +1167,69 @@
         return Math.max(0, 1 - this.eo((localMs - l.d) / garden.witherDur));
       };
   
+      const isBotanical = !['none', 'celestial', 'sparks', 'music', 'hearts', 'autumn'].includes(flowerStyle);
+      const showThorns = isBotanical;
+      const stemScale = flowerStyle === 'celestial' ? 0.65 : flowerStyle === 'sparks' ? 0.85 : 1;
+
       const drawStem = (e, l, age, kk, layer, frO) => {
         const fr = frO != null ? frO : this.eo((age - e.d0) / e.dur) * kk;
         if (fr <= 0) return;
         const j = this.jit(e.id, f, amp);
-        const P = e.pts.map(p => wpt(l, l.x + p[0] * S + j[0], l.y + p[1] * S + j[1]));
+        let P = e.pts.map(p => wpt(l, l.x + p[0] * S + j[0], l.y + p[1] * S + j[1]));
+        if (flowerStyle === 'sparks' && P.length > 3) {
+          P = P.map((pt, idx) => {
+            if (idx === 0 || idx === P.length - 1 || idx % 3 !== 1) return pt;
+            const jag = Math.sin(idx * 4.7 + e.id * 1.9 + Math.floor(globalMs / 180)) * S * (0.045 + energy * 0.05);
+            return [pt[0] + jag, pt[1] - jag * 0.6];
+          });
+        }
         for (const sg of e.segs) {
           if (sg.layer !== layer) continue;
           const b = Math.min(sg.u1, fr);
           if (b <= sg.u0) continue;
-          this.strokeRange(B, P, sg.u0, b, pc.C.blue, S * 0.022 * (e.w || 1));
+          this.strokeRange(B, P, sg.u0, b, pc.C.blue, S * 0.022 * stemScale * (e.w || 1));
         }
-        for (const th of e.thorns) {
-          if (fr > th.u && this.layerAt(e.segs, th.u) === layer) this.thorn(B, P, th.u, th.s, S);
+        if (showThorns) {
+          for (const th of e.thorns) {
+            if (fr > th.u && this.layerAt(e.segs, th.u) === layer) this.thorn(B, P, th.u, th.s, S);
+          }
         }
       };
-  
+
+      const drawLeafMotif = (p, ang, len, bend, id) => {
+        if (len < 0.8) return;
+        if (flowerStyle === 'celestial') {
+          const r = len * 0.34;
+          const pts = [];
+          for (let k = 0; k < 8; k++) {
+            const th = (k / 8) * Math.PI * 2 + ang;
+            const rr = (k % 2 === 0) ? r : r * 0.28;
+            pts.push([p[0] + Math.cos(th) * rr, p[1] + Math.sin(th) * rr]);
+          }
+          B.fill(pts, pc.C.line);
+          return;
+        }
+        if (flowerStyle === 'sparks') {
+          const ca = Math.cos(ang), sa = Math.sin(ang), px = -sa, py = ca;
+          const tip = [p[0] + ca * len * 0.85, p[1] + sa * len * 0.85];
+          const w = len * 0.16;
+          B.fill([p, [p[0] + ca * len * 0.3 + px * w, p[1] + sa * len * 0.3 + py * w], tip, [p[0] + ca * len * 0.3 - px * w, p[1] + sa * len * 0.3 - py * w]], pc.C.line);
+          return;
+        }
+        if (flowerStyle === 'music' && id % 2 === 0) {
+          const r = len * 0.24;
+          const dot = [];
+          for (let k = 0; k < 10; k++) {
+            const th = (k / 10) * Math.PI * 2;
+            dot.push([p[0] + Math.cos(th) * r, p[1] + Math.sin(th) * r * 0.72]);
+          }
+          B.fill(dot, pc.C.blue);
+          B.stroke([[p[0] + r * 0.7, p[1]], [p[0] + r * 0.7, p[1] - r * 2.4]], pc.C.line, Math.max(0.8, r * 0.25));
+          return;
+        }
+        this.leaf(B, p[0], p[1], ang, len, bend);
+      };
+
       const drawEl = (e, l, age, kk) => {
         const j = this.jit(e.id, f, amp);
         const rw = Math.sin(phase + e.id * 0.7) * (0.08 + energy * 0.18);
@@ -1031,7 +1237,7 @@
           const sc = this.spr((age - e.d0) / 1000, 7, 15) * kk;
           if (sc <= 0) return;
           const p = wpt(l, l.x + e.x * S + j[0], l.y + e.y * S + j[1]);
-          this.leaf(B, p[0], p[1], e.a + j[2] + rw, e.L * S * sc, e.bend);
+          drawLeafMotif(p, e.a + j[2] + rw, e.L * S * sc, e.bend, e.id);
         } else if (e.t === 'rose') {
           const a = age - e.d0;
           if (a < 0 || kk <= 0.001) return;
@@ -1040,8 +1246,9 @@
           this.drawFlower(B, p[0], p[1], R, e.rot + j[2] + rw, e, a, flowerStyle);
         }
       };
-  
+
       const drawLayer = layer => {
+        if (flowerStyle === 'none') return;
         for (const l of activeLetters) {
           if (l.ch === ' ' || !l.els) continue;
           const age = localMs - l.b, kk = kd(l);
