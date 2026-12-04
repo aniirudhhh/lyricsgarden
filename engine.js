@@ -446,11 +446,14 @@
         L.forEach((l, i) => { l.b = i * step; });
       }
   
-      const witherDur = witherEnabled ? Math.min(460, durMs * 0.24) : 0;
+      const witherDur = witherEnabled
+        ? (durMs < 900 ? Math.max(85, durMs * 0.22) : Math.min(460, durMs * 0.24))
+        : 0;
       const wd = Math.min(40, witherDur * 0.45 / n);
+      const minLife = durMs < 900 ? durMs * 0.65 : 250;
   
       L.forEach((l, i) => {
-        l.d = witherEnabled ? Math.max(l.b + 250, durMs - witherDur + (n - 1 - i) * wd * 0.3) : 1e9;
+        l.d = witherEnabled ? Math.max(l.b + minLife, durMs - witherDur + (n - 1 - i) * wd * 0.3) : 1e9;
         const nx = L[i + 1];
         l.cutRel = null;
         if (l.ch !== ' ' && nx && nx.ch === ' ') {
@@ -501,7 +504,11 @@
         ? { x0: fx0, y0: fy0, x1: fx1, y1: fy1, cx: (fx0 + fx1) / 2, cy: (fy0 + fy1) / 2, w: fx1 - fx0, h: fy1 - fy0 }
         : { x0: 440, y0: 500, x1: 640, y1: 580, cx: 540, cy: 540, w: 200, h: 80 };
   
-      return { letters: L, S: finalS, witherDur: Math.max(180, witherDur), durMs, seed, textBox };
+      const finalWitherDur = witherEnabled ? Math.max(durMs < 900 ? 85 : 180, witherDur) : 0;
+      const usableMs = Math.max(120, durMs - finalWitherDur);
+      const bloomScale = usableMs * 0.68 < 1300 ? Math.min(8, 1300 / Math.max(120, usableMs * 0.68)) : 1;
+
+      return { letters: L, S: finalS, witherDur: finalWitherDur, durMs, bloomScale, seed, textBox };
     }
   
     strokeRange(B, P, a, b, col, w) {
@@ -1444,9 +1451,10 @@
         ];
       };
 
-      const vineWhip = textAnim === 'snap' ? 1 : 0.45;
+      const bloomScale = garden.bloomScale || 1;
+      const vineWhip = (textAnim === 'snap' ? 1 : 0.45) / Math.min(2.2, bloomScale);
       const wpt = (l, x, y) => {
-        const t = (localMs - l.b) / 1000;
+        const t = ((localMs - l.b) * Math.min(2.5, bloomScale)) / 1000;
         if (t > 0 && t < 2.2) {
           const hh = Math.max(0, (l.y - y) / S), dmp = Math.exp(-t * 3.2), dir = (l.id % 2 ? 1 : -1);
           x += S * 0.06 * vineWhip * hh * dmp * Math.sin(t * 11) * dir;
@@ -1491,7 +1499,7 @@
       const drawLayer = layer => {
         for (const l of activeLetters) {
           if (l.ch === ' ' || !l.els) continue;
-          const age = localMs - l.b, kk = kd(l);
+          const age = (localMs - l.b) * bloomScale, kk = kd(l);
           if (kk <= 0) continue;
           const each = e => {
             if (e.t === 'stem') drawStem(e, l, age, kk, layer);
@@ -1530,7 +1538,7 @@
               y: p[1],
               R: e.R * S,
               l,
-              appearMs: l.b + (e.d0 || 0) + 180
+              appearMs: l.b + ((e.d0 || 0) + 180) / bloomScale
             });
           }
         }
