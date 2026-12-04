@@ -48,6 +48,8 @@
         wmSize: 24,
         flowerStyle: 'rose',
         betaTextAnim: 'snap',
+        textGlow: false,
+        textGlowAmt: 0.65,
         betaFlies: false,
         betaIllus: false,
         betaIllusType: 'mixed',
@@ -140,6 +142,9 @@
         btnBetaReset: document.getElementById('btn-beta-reset'),
         betaFlower: document.getElementById('beta-flower'),
         betaTextAnim: document.getElementById('beta-text-anim'),
+        chkTextGlow: document.getElementById('chk-text-glow'),
+        textGlowAmt: document.getElementById('text-glow-amt'),
+        textGlowVal: document.getElementById('text-glow-val'),
         chkBetaFlies: document.getElementById('chk-beta-flies'),
         chkBetaIllus: document.getElementById('chk-beta-illus'),
         betaIllusType: document.getElementById('beta-illus-type'),
@@ -268,6 +273,8 @@
       this.state.wmSize = 24;
       this.state.flowerStyle = 'rose';
       this.state.betaTextAnim = 'snap';
+      this.state.textGlow = false;
+      this.state.textGlowAmt = 0.65;
       this.state.betaFlies = false;
       this.state.betaIllus = false;
       this.state.betaIllusType = 'mixed';
@@ -309,6 +316,9 @@
       this.el.wmSizeVal.textContent = '24 px';
       this.el.betaFlower.value = 'rose';
       this.el.betaTextAnim.value = 'snap';
+      this.el.chkTextGlow.checked = false;
+      this.el.textGlowAmt.value = '0.65';
+      this.el.textGlowVal.textContent = '65%';
       this.el.chkBetaFlies.checked = false;
       this.el.chkBetaIllus.checked = false;
       this.el.betaIllusType.value = 'mixed';
@@ -606,6 +616,17 @@
       this.el.betaTextAnim.addEventListener('change', () => {
         this.state.betaTextAnim = this.el.betaTextAnim.value;
       });
+      this.el.chkTextGlow.addEventListener('change', () => {
+        this.state.textGlow = this.el.chkTextGlow.checked;
+      });
+      this.el.textGlowAmt.addEventListener('input', () => {
+        this.state.textGlowAmt = parseFloat(this.el.textGlowAmt.value) || 0.65;
+        this.el.textGlowVal.textContent = `${Math.round(this.state.textGlowAmt * 100)}%`;
+        if (!this.state.textGlow) {
+          this.state.textGlow = true;
+          this.el.chkTextGlow.checked = true;
+        }
+      });
       this.el.chkBetaFlies.addEventListener('change', () => {
         this.state.betaFlies = this.el.chkBetaFlies.checked;
       });
@@ -646,6 +667,8 @@
       this.el.btnBetaReset.addEventListener('click', () => {
         this.state.flowerStyle = 'rose';
         this.state.betaTextAnim = 'snap';
+        this.state.textGlow = false;
+        this.state.textGlowAmt = 0.65;
         this.state.betaFlies = false;
         this.state.betaIllus = false;
         this.state.betaIllusType = 'mixed';
@@ -653,6 +676,9 @@
         this.state.betaTheme = null;
         this.el.betaFlower.value = 'rose';
         this.el.betaTextAnim.value = 'snap';
+        this.el.chkTextGlow.checked = false;
+        this.el.textGlowAmt.value = '0.65';
+        this.el.textGlowVal.textContent = '65%';
         this.el.chkBetaFlies.checked = false;
         this.el.chkBetaIllus.checked = false;
         this.el.betaIllusType.value = 'mixed';
@@ -1600,7 +1626,8 @@
         const localMs = tMs - cue.startMs;
         this.engine.renderCue(
           g, garden, localMs, sec * 1000, pc, energy, this.state.reveal, this.state.wither, offsetY,
-          this.state.flowerStyle, this.state.betaFlies, W, H, this.state.betaTextAnim
+          this.state.flowerStyle, this.state.betaFlies, W, H, this.state.betaTextAnim,
+          this.state.textGlow ? this.state.textGlowAmt : 0
         );
       } else if (!this.cues.length && g === this.ctx) {
         g.save();

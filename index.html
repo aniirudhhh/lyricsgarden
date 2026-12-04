@@ -141,18 +141,22 @@
           </button>
         </div>
 
-        <div class="grid-2" id="reveal-btns" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <div class="grid-2" id="reveal-btns" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:5px">
           <button class="btn btn-seg is-active" data-reveal="typed" type="button">
             <span>Letter</span>
-            <small>Char / akshar</small>
+            <small>Char by char</small>
           </button>
           <button class="btn btn-seg" data-reveal="word" type="button">
             <span>Word</span>
-            <small>Vocal word sync</small>
+            <small>Builds line</small>
+          </button>
+          <button class="btn btn-seg" data-reveal="solo" type="button">
+            <span>1 Word</span>
+            <small>One at a time</small>
           </button>
           <button class="btn btn-seg" data-reveal="bloom" type="button">
             <span>Line</span>
-            <small>Whole phrase</small>
+            <small>Whole cue</small>
           </button>
         </div>
 
@@ -271,6 +275,15 @@
             <option value="curtain-drop">Petal Drift Down</option>
             <option value="wipe-slide">Cinematic Swipe Reveal</option>
           </select>
+        </div>
+
+        <label class="chk">
+          <input id="chk-text-glow" type="checkbox" />
+          <span>Text glow aura</span>
+        </label>
+        <div class="range-row">
+          <span class="muted" style="min-width:92px">Glow: <strong id="text-glow-val" style="color:#fff">65%</strong></span>
+          <input id="text-glow-amt" type="range" min="0.2" max="1" step="0.05" value="0.65" />
         </div>
 
         <label class="chk">

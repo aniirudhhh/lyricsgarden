@@ -320,6 +320,41 @@
       const clean = (text || '').trim().slice(0, 100) || ' ';
       const L = []; let prev = null, uid = 1;
       const rawWords = clean.split(/\s+/).filter(Boolean);
+
+      if (revealMode === 'solo' && rawWords.length > 0) {
+        const hasWordSync = Array.isArray(wordTimings) && wordTimings.length > 0;
+        const totalChars = Math.max(1, rawWords.reduce((s, w) => s + Math.max(2, w.length), 0));
+        let acc = 0;
+        const solo = [];
+        for (let wi = 0; wi < rawWords.length; wi++) {
+          const word = rawWords[wi];
+          let startRel, endRel;
+          if (hasWordSync) {
+            const wt = wordTimings[wi];
+            const nextWt = wordTimings[wi + 1];
+            startRel = wt ? Math.max(0, wt.timeMs - cueStartMs) : (wi / rawWords.length) * durMs;
+            endRel = nextWt ? Math.max(startRel + 140, nextWt.timeMs - cueStartMs) : durMs;
+          } else {
+            const weight = Math.max(2, word.length);
+            startRel = (acc / totalChars) * durMs;
+            acc += weight;
+            endRel = (acc / totalChars) * durMs;
+          }
+          const wDur = Math.max(180, endRel - startRel);
+          const sub = this.buildCueGarden(word, wDur, seed + wi * 131, 'bloom', witherEnabled, null, 0);
+          solo.push({ startMs: startRel, endMs: endRel, garden: sub });
+        }
+        const first = solo[0].garden;
+        return {
+          solo,
+          letters: first.letters,
+          S: first.S,
+          witherDur: first.witherDur,
+          durMs,
+          seed,
+          textBox: first.textBox
+        };
+      }
   
       if (revealMode === 'word') {
         rawWords.forEach((word, wi) => {
@@ -1266,21 +1301,21 @@
       }
     }
   
-    renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, chromaticShift = 0) {
+    renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow = 0) {
       const clamp01 = u => Math.max(0, Math.min(1, u));
       const eo5 = u => 1 - Math.pow(1 - clamp01(u), 5);
       const ss = u => { const c = clamp01(u); return c * c * (3 - 2 * c); };
+      const inScale = durMs && durMs < 900 ? Math.max(0.42, durMs / 900) : 1;
       const cueFadeOut = (!witherEnabled && textAnim !== 'snap' && durMs)
-        ? ss((durMs - localMs) / 340)
+        ? ss((durMs - localMs) / Math.min(340, durMs * 0.35))
         : 1;
 
-      const drawGlyph = (ch, tx, ty, col) => {
-        if (chromaticShift > 0.5) {
-          g.save();
-          g.globalAlpha *= 0.55;
-          B.text(ch, tx - chromaticShift, ty, S, pc.C.red);
-          B.text(ch, tx + chromaticShift, ty, S, pc.C.blue);
-          g.restore();
+      const drawGlyph = (ch, tx, ty, col, extraBlur = 0) => {
+        const userBlur = textGlow > 0 ? (12 + 36 * textGlow + energy * 18) * (S / 80) : 0;
+        const blur = Math.max(extraBlur, userBlur);
+        if (blur > 0.4) {
+          g.shadowColor = pc.C.red;
+          g.shadowBlur = blur;
         }
         B.text(ch, tx, ty, S, col);
       };
@@ -1299,55 +1334,53 @@
 
         g.save();
         if (textAnim === 'fade-rise') {
-          const p = eo5(age / (revealMode === 'word' ? 520 : 380));
-          const alpha = ss(age / (revealMode === 'word' ? 420 : 300)) * outK;
+          const p = eo5(age / ((revealMode === 'word' ? 520 : 380) * inScale));
+          const alpha = ss(age / ((revealMode === 'word' ? 420 : 300) * inScale)) * outK;
           const dy = (1 - p) * 0.34 * S - (1 - outK) * 0.2 * S;
           g.globalAlpha *= alpha;
           drawGlyph(l.ch, tx, ty + dy, pc.C.text);
         } else if (textAnim === 'ink-glow') {
-          const p = eo5(age / (revealMode === 'word' ? 540 : 400));
-          const alpha = ss(age / (revealMode === 'word' ? 440 : 320)) * outK;
+          const p = eo5(age / ((revealMode === 'word' ? 540 : 400) * inScale));
+          const alpha = ss(age / ((revealMode === 'word' ? 440 : 320) * inScale)) * outK;
           const sc = (0.9 + 0.1 * p) * (0.94 + 0.06 * outK);
           const halo = ((1 - p) * 22 + (0.28 + energy * 0.45) * 14) * (S / 80);
           g.globalAlpha *= alpha;
-          g.shadowColor = pc.C.red;
-          g.shadowBlur = halo;
           g.translate(tx, cy);
           g.scale(sc, sc);
           g.translate(-tx, -cy);
-          drawGlyph(l.ch, tx, ty, pc.C.text);
+          drawGlyph(l.ch, tx, ty, pc.C.text, halo);
         } else if (textAnim === 'bloom-pop') {
-          const sp = this.spr(age / 780, 6.5, 9.5);
+          const sp = this.spr(age / (780 * inScale), 6.5, 9.5);
           const sc = Math.max(0.05, (0.42 + 0.58 * Math.max(0, sp)) * (0.84 + 0.16 * outK));
-          const alpha = ss(age / 280) * outK;
+          const alpha = ss(age / (280 * inScale)) * outK;
           g.globalAlpha *= alpha;
           g.translate(tx, cy);
           g.scale(sc, sc);
           g.translate(-tx, -cy);
           drawGlyph(l.ch, tx, ty, pc.C.text);
         } else if (textAnim === 'blur-focus') {
-          const p = eo5(age / (revealMode === 'word' ? 520 : 400));
+          const p = eo5(age / ((revealMode === 'word' ? 520 : 400) * inScale));
           const sc = 1 + (1 - p) * 0.1;
           const blurPx = Math.min(14, ((1 - p) * 11 + (1 - outK) * 8) * (S / 80));
-          g.globalAlpha *= ss(age / 400) * outK;
+          g.globalAlpha *= ss(age / (400 * inScale)) * outK;
           if ('filter' in g && blurPx > 0.35) g.filter = `blur(${blurPx.toFixed(1)}px)`;
           g.translate(tx, cy);
           g.scale(sc, sc);
           g.translate(-tx, -cy);
           drawGlyph(l.ch, tx, ty, pc.C.text);
         } else if (textAnim === 'wave-float') {
-          const p = eo5(age / 480);
+          const p = eo5(age / (480 * inScale));
           const wPh = (globalMs / 1000) * 2.5 + li * 0.52;
           const dy = (1 - p) * 0.26 * S + p * Math.sin(wPh) * (0.045 + energy * 0.045) * S;
           const rot = Math.cos(wPh * 0.85) * 0.024 * p;
-          g.globalAlpha *= ss(age / 360) * outK;
+          g.globalAlpha *= ss(age / (360 * inScale)) * outK;
           g.translate(tx, cy + dy);
           g.rotate(rot);
           g.translate(-tx, -cy);
           drawGlyph(l.ch, tx, ty, pc.C.text);
         } else if (textAnim === 'curtain-drop') {
-          const p = eo5(age / (revealMode === 'word' ? 520 : 380));
-          const alpha = ss(age / (revealMode === 'word' ? 400 : 300)) * outK;
+          const p = eo5(age / ((revealMode === 'word' ? 520 : 380) * inScale));
+          const alpha = ss(age / ((revealMode === 'word' ? 400 : 300) * inScale)) * outK;
           const dy = -(1 - p) * 0.34 * S + (1 - outK) * 0.16 * S;
           const rot = ((li % 2 ? 1 : -1) * 0.05) * (1 - p);
           g.globalAlpha *= alpha;
@@ -1356,12 +1389,12 @@
           g.translate(-tx, -cy);
           drawGlyph(l.ch, tx, ty, pc.C.text);
         } else if (textAnim === 'wipe-slide') {
-          const p = eo5(age / (revealMode === 'word' ? 500 : 340));
+          const p = eo5(age / ((revealMode === 'word' ? 500 : 340) * inScale));
           const pad = 0.65 * S;
           const x0 = tx - l.tw / 2 - pad * 0.5;
           const clipW = (l.tw + pad) * Math.min(1, Math.max(0.02, p));
           const dx = -(1 - p) * 0.22 * S;
-          g.globalAlpha *= ss(age / 260) * outK;
+          g.globalAlpha *= ss(age / (260 * inScale)) * outK;
           g.beginPath();
           g.rect(x0, cy - 0.92 * S, clipW, 1.84 * S);
           g.clip();
@@ -1374,7 +1407,16 @@
       }
     }
 
-    renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap') {
+    renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap', textGlow = 0) {
+      if (garden.solo) {
+        const slot = garden.solo.find(s => localMs >= s.startMs && localMs < s.endMs);
+        if (!slot) return;
+        return this.renderCue(
+          g, slot.garden, localMs - slot.startMs, globalMs, palObj, energy,
+          'bloom', witherEnabled, offsetY, flowerStyle, betaFlies, W, H, textAnim, textGlow
+        );
+      }
+
       const pc = typeof palObj === 'number' ? this.pal(palObj) : palObj;
       const B = this.backend(g);
       const L = garden.letters;
@@ -1468,7 +1510,7 @@
       };
 
       drawLayer(0);
-      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim);
+      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow);
       drawLayer(1);
 
       if (betaFlies && flowerStyle !== 'none') {
