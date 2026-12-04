@@ -1311,8 +1311,9 @@
         : 1;
 
       const drawGlyph = (ch, tx, ty, col, extraBlur = 0) => {
-        const userBlur = textGlow > 0 ? (12 + 36 * textGlow + energy * 18) * (S / 80) : 0;
-        const blur = Math.max(extraBlur, userBlur);
+        const sScale = Math.min(1.65, Math.max(0.5, S / 80));
+        const userBlur = textGlow > 0 ? (10 + 26 * textGlow + energy * 12) * sScale : 0;
+        const blur = Math.min(58, Math.max(extraBlur, userBlur));
         if (blur > 0.4) {
           g.shadowColor = pc.C.red;
           g.shadowBlur = blur;
