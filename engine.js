@@ -1308,7 +1308,7 @@
       }
     }
   
-    renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow = 0) {
+    renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow = 0, glowColor = null) {
       const clamp01 = u => Math.max(0, Math.min(1, u));
       const eo5 = u => 1 - Math.pow(1 - clamp01(u), 5);
       const ss = u => { const c = clamp01(u); return c * c * (3 - 2 * c); };
@@ -1322,7 +1322,7 @@
         const userBlur = textGlow > 0 ? (10 + 26 * textGlow + energy * 12) * sScale : 0;
         const blur = Math.min(58, Math.max(extraBlur, userBlur));
         if (blur > 0.4) {
-          g.shadowColor = pc.C.red;
+          g.shadowColor = glowColor || pc.C.text;
           g.shadowBlur = blur;
         }
         B.text(ch, tx, ty, S, col);
@@ -1415,13 +1415,13 @@
       }
     }
 
-    renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap', textGlow = 0) {
+    renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap', textGlow = 0, glowColor = null) {
       if (garden.solo) {
         const slot = garden.solo.find(s => localMs >= s.startMs && localMs < s.endMs);
         if (!slot) return;
         return this.renderCue(
           g, slot.garden, localMs - slot.startMs, globalMs, palObj, energy,
-          'bloom', witherEnabled, offsetY, flowerStyle, betaFlies, W, H, textAnim, textGlow
+          'bloom', witherEnabled, offsetY, flowerStyle, betaFlies, W, H, textAnim, textGlow, glowColor
         );
       }
 
@@ -1519,7 +1519,7 @@
       };
 
       drawLayer(0);
-      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow);
+      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, textGlow, glowColor);
       drawLayer(1);
 
       if (betaFlies && flowerStyle !== 'none') {

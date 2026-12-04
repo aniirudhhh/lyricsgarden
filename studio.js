@@ -50,6 +50,8 @@
         betaTextAnim: 'snap',
         textGlow: false,
         textGlowAmt: 0.65,
+        textGlowMode: 'auto',
+        textGlowCustom: '#ffffff',
         betaFlies: false,
         betaIllus: false,
         betaIllusType: 'mixed',
@@ -145,6 +147,8 @@
         chkTextGlow: document.getElementById('chk-text-glow'),
         textGlowAmt: document.getElementById('text-glow-amt'),
         textGlowVal: document.getElementById('text-glow-val'),
+        textGlowMode: document.getElementById('text-glow-mode'),
+        textGlowPick: document.getElementById('text-glow-pick'),
         chkBetaFlies: document.getElementById('chk-beta-flies'),
         chkBetaIllus: document.getElementById('chk-beta-illus'),
         betaIllusType: document.getElementById('beta-illus-type'),
@@ -275,6 +279,8 @@
       this.state.betaTextAnim = 'snap';
       this.state.textGlow = false;
       this.state.textGlowAmt = 0.65;
+      this.state.textGlowMode = 'auto';
+      this.state.textGlowCustom = '#ffffff';
       this.state.betaFlies = false;
       this.state.betaIllus = false;
       this.state.betaIllusType = 'mixed';
@@ -319,6 +325,8 @@
       this.el.chkTextGlow.checked = false;
       this.el.textGlowAmt.value = '0.65';
       this.el.textGlowVal.textContent = '65%';
+      this.el.textGlowMode.value = 'auto';
+      this.el.textGlowPick.value = '#ffffff';
       this.el.chkBetaFlies.checked = false;
       this.el.chkBetaIllus.checked = false;
       this.el.betaIllusType.value = 'mixed';
@@ -627,6 +635,22 @@
           this.el.chkTextGlow.checked = true;
         }
       });
+      this.el.textGlowMode.addEventListener('change', () => {
+        this.state.textGlowMode = this.el.textGlowMode.value;
+        if (!this.state.textGlow) {
+          this.state.textGlow = true;
+          this.el.chkTextGlow.checked = true;
+        }
+      });
+      this.el.textGlowPick.addEventListener('input', () => {
+        this.state.textGlowCustom = this.el.textGlowPick.value;
+        this.state.textGlowMode = 'custom';
+        this.el.textGlowMode.value = 'custom';
+        if (!this.state.textGlow) {
+          this.state.textGlow = true;
+          this.el.chkTextGlow.checked = true;
+        }
+      });
       this.el.chkBetaFlies.addEventListener('change', () => {
         this.state.betaFlies = this.el.chkBetaFlies.checked;
       });
@@ -669,6 +693,8 @@
         this.state.betaTextAnim = 'snap';
         this.state.textGlow = false;
         this.state.textGlowAmt = 0.65;
+        this.state.textGlowMode = 'auto';
+        this.state.textGlowCustom = '#ffffff';
         this.state.betaFlies = false;
         this.state.betaIllus = false;
         this.state.betaIllusType = 'mixed';
@@ -679,6 +705,8 @@
         this.el.chkTextGlow.checked = false;
         this.el.textGlowAmt.value = '0.65';
         this.el.textGlowVal.textContent = '65%';
+        this.el.textGlowMode.value = 'auto';
+        this.el.textGlowPick.value = '#ffffff';
         this.el.chkBetaFlies.checked = false;
         this.el.chkBetaIllus.checked = false;
         this.el.betaIllusType.value = 'mixed';
@@ -1624,10 +1652,19 @@
       if (cue) {
         const garden = this.getGardenForCue(cue);
         const localMs = tMs - cue.startMs;
+        const glowMap = {
+          auto: pc.C.text,
+          line: pc.C.line,
+          accent: pc.C.red,
+          stem: pc.C.blue,
+          white: '#ffffff',
+          custom: this.state.textGlowCustom
+        };
+        const glowColor = glowMap[this.state.textGlowMode] || pc.C.text;
         this.engine.renderCue(
           g, garden, localMs, sec * 1000, pc, energy, this.state.reveal, this.state.wither, offsetY,
           this.state.flowerStyle, this.state.betaFlies, W, H, this.state.betaTextAnim,
-          this.state.textGlow ? this.state.textGlowAmt : 0
+          this.state.textGlow ? this.state.textGlowAmt : 0, glowColor
         );
       } else if (!this.cues.length && g === this.ctx) {
         g.save();
