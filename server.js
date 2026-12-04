@@ -229,7 +229,7 @@ const server = http.createServer(async (req, res) => {
     }
     const ext = path.extname(full).toLowerCase();
     const hdrs = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-    if (ext === '.html') hdrs['Cache-Control'] = 'no-store';
+    if (ext === '.html' || ext === '.js' || ext === '.css') hdrs['Cache-Control'] = 'no-store';
     res.writeHead(200, hdrs);
     res.end(data);
   });
