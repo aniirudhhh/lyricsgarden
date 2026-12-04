@@ -90,6 +90,8 @@
     }
     at(P, u) {
       const n = P.length;
+      if (n < 2) return [P[0] || [0, 0], 0];
+      if (n === 2) return [P[u > 0.5 ? 1 : 0], Math.atan2(P[1][1] - P[0][1], P[1][0] - P[0][0])];
       const i = Math.min(n - 2, Math.max(1, Math.round(u * (n - 1))));
       return [P[i], Math.atan2(P[i + 1][1] - P[i - 1][1], P[i + 1][0] - P[i - 1][0])];
     }
@@ -1254,480 +1256,330 @@
       }
     }
 
-    // Scene Envelope: smooth 0->1->0 multiplier synced to cue lifecycle
-    cueEnvelope(localMs, durMs, inMs = 460, outMs = 420) {
-      const clamp01 = u => Math.max(0, Math.min(1, u));
-      const ss = u => { const c = clamp01(u); return c * c * (3 - 2 * c); };
-      const enter = ss(localMs / inMs);
-      const exit = durMs ? ss((durMs - localMs) / outMs) : 1;
-      return enter * exit;
+    // Build orthogonal + 45deg PCB trace between two S-unit points
+    orthoRoute(a, b, r) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const adx = Math.abs(dx), ady = Math.abs(dy);
+      const pts = [a];
+      const diag = Math.min(adx, ady) * (0.4 + r() * 0.4);
+      const sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
+      if (r() < 0.5) {
+        const midX = a[0] + sx * Math.max(0, adx - diag);
+        if (Math.abs(midX - a[0]) > 0.01) pts.push([midX, a[1]]);
+        if (diag > 0.01) pts.push([midX + sx * diag, a[1] + sy * diag]);
+      } else {
+        const midY = a[1] + sy * Math.max(0, ady - diag);
+        if (Math.abs(midY - a[1]) > 0.01) pts.push([a[0], midY]);
+        if (diag > 0.01) pts.push([a[0] + sx * diag, midY + sy * diag]);
+      }
+      pts.push(b);
+      return pts;
     }
 
-    // -------------------------------------------------------------------------
-    // Scene Engine 2: Cosmos & Orbit Rings (Parallax stars, tilted orbits, constellation)
-    // -------------------------------------------------------------------------
-    renderSceneCosmos(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim) {
-      const env = this.cueEnvelope(localMs, garden.durMs, 520, 460);
-      const box = garden.textBox || { cx: 540, cy: 540, w: 420, h: 120 };
-      const cx = box.cx, cy = box.cy + offsetY;
-      const t = globalMs / 1000;
-      const r = this.rng((garden.seed || 42) * 4999 + 17);
-      const minDim = Math.min(W, H);
+    // Build jagged fractal lightning polyline between two points
+    fractalBolt(a, b, r, disp = 0.14, depth = 3) {
+      let pts = [a, b];
+      let d = disp;
+      for (let step = 0; step < depth; step++) {
+        const next = [pts[0]];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p = pts[i], q = pts[i + 1];
+          const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+          const vx = q[0] - p[0], vy = q[1] - p[1];
+          const len = Math.hypot(vx, vy) || 1;
+          const off = (r() - 0.5) * 2 * d;
+          next.push([mx - (vy / len) * off, my + (vx / len) * off]);
+          next.push(q);
+        }
+        pts = next;
+        d *= 0.55;
+      }
+      return pts;
+    }
 
-      // 1. Deep parallax starfield across full W x H
-      g.save();
-      for (let i = 0; i < 68; i++) {
-        const sx = r() * W;
-        const sy = r() * H;
-        const sr = 1.2 + Math.pow(r(), 1.8) * 4.2;
-        const spd = 1.4 + r() * 2.8;
-        const ph = r() * 6.28;
-        const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * spd + ph));
-        const col = (i % 5 === 0) ? pc.C.red : (i % 3 === 0 ? pc.C.blue : pc.C.line);
-        g.globalAlpha = (0.18 + tw * 0.55) * (0.35 + 0.65 * env);
-        if (sr > 3.2) {
-          g.beginPath();
-          const rr = sr * (1 + energy * 0.35);
-          for (let k = 0; k < 8; k++) {
-            const th = (k / 8) * Math.PI * 2;
-            const rd = (k % 2 === 0) ? rr * 1.45 : rr * 0.35;
-            if (k === 0) g.moveTo(sx + Math.cos(th) * rd, sy + Math.sin(th) * rd);
-            else g.lineTo(sx + Math.cos(th) * rd, sy + Math.sin(th) * rd);
+    getWovenMotifs(garden, mode) {
+      if (!garden._woven) garden._woven = {};
+      if (garden._woven[mode]) return garden._woven[mode];
+      const map = new Map();
+      const L = garden.letters;
+      const S = garden.S || 60;
+
+      for (let i = 0; i < L.length; i++) {
+        const l = L[i];
+        if (l.ch === ' ') continue;
+        const r = this.rng((l.ws ^ Math.imul(l.wi + 7, 2654435761)) + mode.charCodeAt(0) * 97);
+        const w = (l.tw || S * 0.6) / S;
+        const snap = v => Math.round(v * 12) / 12;
+        const inX = () => (r() - 0.5) * w * 0.76;
+        const els = [];
+        let uid = 0;
+
+        if (mode === 'circuit') {
+          const nBus = w > 1.1 ? Math.min(4, Math.round(w * 1.1)) : 2;
+          for (let k = 0; k < nBus; k++) {
+            const x0 = snap(w > 1.1 ? ((k + 0.5) / nBus - 0.5) * w * 0.72 : inX());
+            const up = k === 0 || r() < 0.72;
+            const y0 = snap(-r() * 0.42);
+            const y1 = snap(up ? (-0.78 - r() * 0.58) : (0.18 + r() * 0.42));
+            const x1 = snap(x0 + (r() - 0.5) * 0.55);
+            const pts = this.orthoRoute([x0, y0], [x1, y1], r);
+            const layer = r() < 0.42 ? 1 : 0;
+            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer, d0: 25 + k * 75, dur: 240 + r() * 160, pulseSpd: 0.9 + r() * 0.8 });
+            const nodeKind = r() < 0.34 ? 'chip' : 'pad';
+            els.push({ t: nodeKind, id: l.id * 100 + (uid++), x: x1, y: y1, r: 0.065 + r() * 0.055, ang: (Math.floor(r() * 4) * Math.PI) / 2, layer: r() < 0.55 ? 1 : layer, d0: 190 + k * 75 });
           }
-          g.closePath();
-          g.fillStyle = col;
-          g.fill();
-        } else {
-          g.beginPath();
-          g.arc(sx, sy, sr * 0.65, 0, Math.PI * 2);
-          g.fillStyle = col;
-          g.fill();
+          if (l.prev) {
+            const pw = (l.prev.tw || S * 0.6) / S;
+            const px = -(pw + w) / 2;
+            const yA = snap(-0.15 - r() * 0.45), yB = snap(-0.15 - r() * 0.45);
+            const pts = this.orthoRoute([inX(), yA], [px + (r() - 0.5) * 0.2, yB], r);
+            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer: r() < 0.45 ? 1 : 0, d0: 60, dur: 220, pulseSpd: 1.2 });
+          }
+          if (l.wi === 0 || l.cutRel != null) {
+            const side = l.cutRel != null ? 1 : -1;
+            const pts = this.orthoRoute([side * w * 0.32, snap(-0.2 - r() * 0.3)], [side * (w * 0.45 + 0.35 + r() * 0.3), snap(-0.35 - r() * 0.45)], r);
+            const endPt = pts[pts.length - 1];
+            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer: 1, d0: 90, dur: 250, pulseSpd: 1.1 });
+            els.push({ t: 'chip', id: l.id * 100 + (uid++), x: endPt[0], y: endPt[1], r: 0.085, ang: 0, layer: 1, d0: 250 });
+          }
+        } else if (mode === 'lightning') {
+          const nArc = w > 1.1 ? 3 : 2;
+          for (let k = 0; k < nArc; k++) {
+            const x0 = inX(), y0 = -0.1 - r() * 0.45;
+            const ang = -Math.PI / 2 + (r() - 0.5) * 2.1;
+            const len = 0.55 + r() * 0.55;
+            const x1 = x0 + Math.cos(ang) * len, y1 = y0 + Math.sin(ang) * len;
+            const pts = this.fractalBolt([x0, y0], [x1, y1], r, 0.14, 3);
+            const layer = k === 0 ? 1 : (r() < 0.5 ? 1 : 0);
+            els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts, layer, d0: k * 60, dur: 170 + r() * 90, w: 1 });
+            if (r() < 0.65) {
+              const mid = pts[Math.floor(pts.length * 0.5)];
+              const bAng = ang + (r() < 0.5 ? 1 : -1) * (0.55 + r() * 0.4);
+              const sub = this.fractalBolt(mid, [mid[0] + Math.cos(bAng) * len * 0.48, mid[1] + Math.sin(bAng) * len * 0.48], r, 0.09, 2);
+              els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts: sub, layer, d0: k * 60 + 70, dur: 150, w: 0.62 });
+            }
+            els.push({ t: 'spark', id: l.id * 100 + (uid++), x: x1, y: y1, r: 0.07 + r() * 0.06, rot: r() * 3.14, layer: 1, d0: k * 60 + 90 });
+          }
+          if (l.prev) {
+            const pw = (l.prev.tw || S * 0.6) / S;
+            const px = -(pw + w) / 2;
+            const pts = this.fractalBolt([inX() * 0.6, -0.25 - r() * 0.35], [px, -0.25 - r() * 0.35], r, 0.11, 3);
+            els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts, layer: r() < 0.6 ? 1 : 0, d0: 50, dur: 160, w: 0.85 });
+          }
+        } else if (mode === 'kintsugi') {
+          const nSeam = w > 1.1 ? 3 : 2;
+          for (let k = 0; k < nSeam; k++) {
+            const x0 = inX(), y0 = -0.1 - r() * 0.48;
+            const segs = 3 + Math.floor(r() * 2);
+            const pts = [[x0, y0]];
+            let cx = x0, cy = y0, ang = -Math.PI / 2 + (r() - 0.5) * 2.4;
+            for (let s = 0; s < segs; s++) {
+              ang += (r() - 0.5) * 1.15;
+              const step = 0.22 + r() * 0.22;
+              cx += Math.cos(ang) * step; cy += Math.sin(ang) * step;
+              pts.push([cx, cy]);
+            }
+            const layer = k === 0 ? 1 : (r() < 0.45 ? 1 : 0);
+            els.push({ t: 'seam', id: l.id * 100 + (uid++), pts, layer, d0: k * 70, dur: 240 });
+            els.push({ t: 'shard', id: l.id * 100 + (uid++), x: cx, y: cy, r: 0.1 + r() * 0.12, rot: ang, ph: r() * 6.28, sides: 3 + (uid % 2), layer: r() < 0.6 ? 1 : 0, d0: k * 70 + 130 });
+          }
+          if (l.prev && r() < 0.8) {
+            const pw = (l.prev.tw || S * 0.6) / S;
+            const px = -(pw + w) / 2;
+            const y0 = -0.2 - r() * 0.4, y1 = -0.2 - r() * 0.4;
+            const mx = px * 0.5, my = (y0 + y1) * 0.5 + (r() - 0.5) * 0.25;
+            els.push({ t: 'seam', id: l.id * 100 + (uid++), pts: [[inX() * 0.5, y0], [mx, my], [px, y1]], layer: 1, d0: 60, dur: 200 });
+          }
+        } else if (mode === 'calligraphy') {
+          // Graceful sweeping broad-nib flourishes threading across/under letters
+          const dirSign = (l.wi % 2 === 0) ? -1 : 1;
+          const arch = this.bez(
+            [-w * 0.48, -0.08 - r() * 0.25],
+            [-w * 0.15, dirSign < 0 ? -0.95 - r() * 0.35 : 0.22 + r() * 0.25],
+            [w * 0.25, dirSign < 0 ? -0.9 - r() * 0.3 : 0.18 + r() * 0.25],
+            [w * 0.52 + (l.cutRel != null ? 0.35 : 0.08), -0.35 + dirSign * 0.25],
+            28
+          );
+          els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: arch, w: 0.08 + r() * 0.04, layer: r() < 0.4 ? 1 : 0, d0: 20, dur: 360 });
+          if (l.wi === 0 || l.cutRel != null || w > 1.1) {
+            const side = l.cutRel != null ? 1 : -1;
+            const sw = this.bez(
+              [side * w * 0.35, -0.15],
+              [side * (w * 0.7 + 0.25), -0.65],
+              [side * (w * 0.9 + 0.35), 0.15],
+              [side * (w * 0.35), 0.32 + r() * 0.18],
+              30
+            );
+            els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: sw, w: 0.095, layer: 1, d0: 80, dur: 420 });
+            const endPt = sw[sw.length - 1];
+            els.push({ t: 'inkdot', id: l.id * 100 + (uid++), x: endPt[0] + side * 0.14, y: endPt[1] - 0.05, r: 0.045, layer: 1, d0: 280 });
+          }
+          if (l.prev && r() < 0.75) {
+            const pw = (l.prev.tw || S * 0.6) / S;
+            const px = -(pw + w) / 2;
+            const loop = this.bez(
+              [0, -0.2 - r() * 0.3],
+              [-w * 0.2, -0.75 - r() * 0.25],
+              [px + 0.15, 0.15],
+              [px, -0.25 - r() * 0.25],
+              24
+            );
+            els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: loop, w: 0.065, layer: r() < 0.5 ? 1 : 0, d0: 50, dur: 300 });
+          }
         }
+
+        map.set(l.id, els);
       }
-      g.restore();
-
-      // 2. Three tilted orbital rings + glowing moons circling the lyric block
-      const baseRx = Math.max(box.w * 0.62, minDim * 0.31);
-      const orbits = [
-        { rx: baseRx * 1.06, ry: baseRx * 0.42, tilt: -0.28 + Math.sin(t * 0.3) * 0.03, spd: 0.55, ph: 0.4, col: pc.C.blue, moonCol: pc.C.red, mR: 12 },
-        { rx: baseRx * 1.24, ry: baseRx * 0.36, tilt: 0.42 + Math.cos(t * 0.25) * 0.03, spd: -0.42, ph: 2.3, col: pc.C.line, moonCol: pc.C.line, mR: 9 },
-        { rx: baseRx * 0.88, ry: baseRx * 0.52, tilt: 0.12, spd: 0.72, ph: 4.1, col: pc.C.red, moonCol: pc.C.text, mR: 7 }
-      ];
-      g.save();
-      orbits.forEach((o, idx) => {
-        const eo = Math.max(0.01, Math.min(1, env));
-        g.save();
-        g.translate(cx, cy);
-        g.rotate(o.tilt);
-        g.globalAlpha = (0.28 + energy * 0.22) * eo;
-        g.beginPath();
-        g.ellipse(0, 0, o.rx * (0.94 + 0.06 * eo), o.ry * (0.94 + 0.06 * eo), 0, 0, Math.PI * 2);
-        g.strokeStyle = o.col;
-        g.lineWidth = idx === 2 ? 1.5 : 2.2;
-        g.stroke();
-
-        // Orbiting moon + glowing tail arc
-        const th = t * o.spd + o.ph;
-        const mx = Math.cos(th) * o.rx;
-        const my = Math.sin(th) * o.ry;
-        g.globalAlpha = 0.4 * eo;
-        g.beginPath();
-        g.ellipse(0, 0, o.rx, o.ry, 0, th - (o.spd > 0 ? 0.65 : -0.65), th, o.spd < 0);
-        g.strokeStyle = o.moonCol;
-        g.lineWidth = 3.2;
-        g.stroke();
-
-        g.globalAlpha = 0.9 * eo;
-        g.beginPath();
-        g.arc(mx, my, o.mR * (1 + energy * 0.22), 0, Math.PI * 2);
-        g.fillStyle = o.moonCol;
-        g.fill();
-        g.restore();
-      });
-      g.restore();
-
-      // 3. Word constellation line weaving above visible words
-      const anchors = [];
-      let lastWi = -1;
-      for (const l of activeLetters) {
-        if (l.ch === ' ' || kd(l) <= 0.05) continue;
-        if (revealMode === 'typed' && l.wordIdx === lastWi) continue;
-        lastWi = l.wordIdx;
-        const oy = (l.wordIdx % 2 === 0 ? -0.95 : 0.35) * garden.S;
-        anchors.push([l.x, l.y + offsetY + oy, kd(l)]);
-      }
-      if (anchors.length >= 2) {
-        g.save();
-        g.globalAlpha = 0.32 * env;
-        g.strokeStyle = pc.C.line;
-        g.lineWidth = 1.6;
-        g.beginPath();
-        g.moveTo(anchors[0][0], anchors[0][1]);
-        for (let i = 1; i < anchors.length; i++) g.lineTo(anchors[i][0], anchors[i][1]);
-        g.stroke();
-        for (const [ax, ay, ak] of anchors) {
-          g.globalAlpha = 0.72 * ak * env;
-          g.beginPath();
-          g.arc(ax, ay, 4 + energy * 3, 0, Math.PI * 2);
-          g.fillStyle = pc.C.red;
-          g.fill();
-        }
-        g.restore();
-      }
-
-      this.renderLetters(g, B, activeLetters, garden.S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, garden.witherDur > 0, kd, pc, textAnim);
+      garden._woven[mode] = map;
+      return map;
     }
 
-    // -------------------------------------------------------------------------
-    // Scene Engine 3: Spinning Vinyl & Reactive Radial Waveform Halo
-    // -------------------------------------------------------------------------
-    renderSceneVinyl(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim) {
-      const env = this.cueEnvelope(localMs, garden.durMs, 480, 420);
+    // Shared renderer for custom per-letter woven engines (circuit, lightning, kintsugi, calligraphy)
+    renderWovenEngine(g, B, garden, mode, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim) {
+      const motifMap = this.getWovenMotifs(garden, mode);
+      const S = garden.S;
       const t = globalMs / 1000;
-      const cx = W / 2;
-      const cy = offsetY + (H > W ? W / 2 : H / 2);
-      const pulse = 1 + energy * 0.05;
-      const maxR = Math.min(W, H) * 0.38 * (0.86 + 0.14 * env) * pulse;
+      const phase = t * 2.1;
 
-      g.save();
-      g.translate(cx, cy);
+      const xform = (l, p) => {
+        const px = l.x + p[0] * S, py = l.y + p[1] * S;
+        const h = Math.max(0, (l.y - py) / S);
+        const sway = (mode === 'calligraphy') ? Math.sin(phase + l.x * 0.005 + h) * S * (0.015 + energy * 0.03) * h : 0;
+        const jit = (mode === 'lightning') ? Math.sin(Math.floor(globalMs / 95) * 7.3 + l.id) * S * (0.012 + energy * 0.035) * h : 0;
+        return [px + sway + jit, py + offsetY + (mode === 'lightning' ? jit * 0.5 : 0)];
+      };
 
-      // 1. Reactive outer polar waveform halo (64 radial bars)
-      const bars = 64;
-      for (let i = 0; i < bars; i++) {
-        const th = (i / bars) * Math.PI * 2 + t * 0.25;
-        const spec = Math.abs(Math.sin(i * 0.45 + t * 4.5) * Math.cos(i * 0.22 - t * 3.1));
-        const len = (10 + spec * (26 + energy * 72)) * env;
-        const r0 = maxR * 1.03;
-        const r1 = r0 + len;
-        g.beginPath();
-        g.moveTo(Math.cos(th) * r0, Math.sin(th) * r0);
-        g.lineTo(Math.cos(th) * r1, Math.sin(th) * r1);
-        g.strokeStyle = (i % 2 === 0) ? pc.C.red : pc.C.line;
-        g.globalAlpha = (0.32 + spec * 0.45) * env;
-        g.lineWidth = Math.max(2.5, (Math.PI * 2 * r0 / bars) * 0.42);
-        g.lineCap = 'round';
-        g.stroke();
-      }
-
-      // 2. Vinyl LP disc + rotating grooves & specular wedge
-      g.rotate(t * 0.85);
-      g.globalAlpha = 0.24 * env;
-      g.beginPath();
-      g.arc(0, 0, maxR, 0, Math.PI * 2);
-      g.fillStyle = pc.C.blue;
-      g.fill();
-
-      // Grooves
-      for (let k = 1; k <= 11; k++) {
-        const rr = maxR * (0.38 + (k / 12) * 0.58);
-        g.beginPath();
-        g.arc(0, 0, rr, 0, Math.PI * 2);
-        g.strokeStyle = k % 3 === 0 ? pc.C.line : pc.C.text;
-        g.globalAlpha = (k % 3 === 0 ? 0.22 : 0.1) * env;
-        g.lineWidth = 1.4;
-        g.stroke();
-      }
-
-      // Diagonal light reflection wedges rotating with disc
-      for (const a0 of [-0.35, Math.PI - 0.35]) {
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.arc(0, 0, maxR * 0.98, a0, a0 + 0.45);
-        g.closePath();
-        g.fillStyle = pc.C.text;
-        g.globalAlpha = 0.08 * env;
-        g.fill();
-      }
-
-      // Center label ring & spindle dot
-      g.globalAlpha = 0.34 * env;
-      g.beginPath();
-      g.arc(0, 0, maxR * 0.33, 0, Math.PI * 2);
-      g.fillStyle = pc.C.red;
-      g.fill();
-
-      g.globalAlpha = 0.45 * env;
-      g.beginPath();
-      g.arc(0, 0, maxR * 0.06, 0, Math.PI * 2);
-      g.fillStyle = pc.bg;
-      g.fill();
-      g.restore();
-
-      // Soft contrast backdrop behind lyrics for razor-sharp readability
-      const box = garden.textBox || { cx: 540, cy: 540, w: 500, h: 140 };
-      g.save();
-      g.globalAlpha = 0.48 * env;
-      const radGrad = g.createRadialGradient(box.cx, box.cy + offsetY, 10, box.cx, box.cy + offsetY, Math.max(box.w, 340) * 0.68);
-      radGrad.addColorStop(0, pc.bg);
-      radGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = radGrad;
-      g.fillRect(0, 0, W, H);
-      g.restore();
-
-      this.renderLetters(g, B, activeLetters, garden.S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, garden.witherDur > 0, kd, pc, textAnim);
-    }
-
-    // -------------------------------------------------------------------------
-    // Scene Engine 4: Neon Kinetic Frame & Beat Glitch
-    // -------------------------------------------------------------------------
-    renderSceneCyber(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim) {
-      const env = this.cueEnvelope(localMs, garden.durMs, 260, 260);
-      const t = globalMs / 1000;
-      const box = garden.textBox || { x0: 240, y0: 470, x1: 840, y1: 610, cx: 540, cy: 540, w: 600, h: 140 };
-      const padX = Math.max(46, garden.S * 0.65) + energy * 18;
-      const padY = Math.max(36, garden.S * 0.45) + energy * 10;
-      const fx0 = box.x0 - padX, fx1 = box.x1 + padX;
-      const fy0 = box.y0 + offsetY - padY, fy1 = box.y1 + offsetY + padY;
-
-      // 1. Subtle perspective grid floor/ceiling & beat scanlines
-      g.save();
-      const rowStep = 44;
-      g.strokeStyle = pc.C.blue;
-      g.lineWidth = 1;
-      for (let y = (Math.floor(t * 24) % rowStep); y < H; y += rowStep) {
-        g.globalAlpha = (0.045 + energy * 0.05) * env;
-        g.beginPath();
-        g.moveTo(0, y);
-        g.lineTo(W, y);
-        g.stroke();
-      }
-      g.restore();
-
-      // 2. Side EQ meter bars hugging left/right frame edges
-      g.save();
-      const nEq = 14;
-      const midY = (fy0 + fy1) / 2;
-      for (let i = 0; i < nEq; i++) {
-        const yOff = (i - (nEq - 1) / 2) * 18;
-        const barW = (12 + Math.abs(Math.sin(t * 6.4 + i * 0.9)) * (26 + energy * 68)) * env;
-        g.globalAlpha = (0.35 + energy * 0.45) * env;
-        g.fillStyle = (i % 3 === 0) ? pc.C.red : pc.C.blue;
-        g.fillRect(Math.max(26, fx0 - barW - 22), midY + yOff - 3, barW, 6);
-        g.fillRect(Math.min(W - barW - 26, fx1 + 22), midY + yOff - 3, barW, 6);
-      }
-      g.restore();
-
-      // 3. Sharp architectural corner HUD brackets framing the lyric block
-      g.save();
-      const brLen = Math.min(64, Math.max(28, (fx1 - fx0) * 0.14)) * env;
-      const corners = [
-        [fx0, fy0, 1, 1],
-        [fx1, fy0, -1, 1],
-        [fx0, fy1, 1, -1],
-        [fx1, fy1, -1, -1]
-      ];
-      g.strokeStyle = energy > 0.55 ? pc.C.red : pc.C.line;
-      g.lineWidth = 3.5;
-      g.lineCap = 'square';
-      g.globalAlpha = (0.65 + energy * 0.35) * env;
-      for (const [cx, cy, sx, sy] of corners) {
-        g.beginPath();
-        g.moveTo(cx + sx * brLen, cy);
-        g.lineTo(cx, cy);
-        g.lineTo(cx, cy + sy * brLen);
-        g.stroke();
-      }
-      // Subtle top/bottom hairline connectors
-      g.strokeStyle = pc.C.blue;
-      g.lineWidth = 1.2;
-      g.globalAlpha = 0.35 * env;
-      g.beginPath();
-      g.moveTo(fx0 + brLen, fy0);
-      g.lineTo(fx1 - brLen, fy0);
-      g.moveTo(fx0 + brLen, fy1);
-      g.lineTo(fx1 - brLen, fy1);
-      g.stroke();
-      g.restore();
-
-      // 4. Chromatic RGB ghost offset & glitch flash on strong beat peaks
-      const glitchPulse = energy > 0.58 ? (energy - 0.58) * 2.4 : 0;
-      const chromaShift = glitchPulse > 0 ? Math.sin(t * 42) * 8 * glitchPulse : 0;
-      if (glitchPulse > 0.25) {
-        g.save();
-        g.globalAlpha = 0.22 * glitchPulse * env;
-        const sliceY = fy0 + ((Math.sin(t * 29) * 0.5 + 0.5) * (fy1 - fy0));
-        g.fillStyle = pc.C.red;
-        g.fillRect(fx0 - 20, sliceY, (fx1 - fx0) + 40, 5);
-        g.restore();
-      }
-
-      this.renderLetters(g, B, activeLetters, garden.S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, garden.witherDur > 0, kd, pc, textAnim, Math.abs(chromaShift));
-    }
-
-    // -------------------------------------------------------------------------
-    // Scene Engine 5: Brush Ink & Watercolor Wash
-    // -------------------------------------------------------------------------
-    renderSceneInk(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim) {
-      const env = this.cueEnvelope(localMs, garden.durMs, 560, 480);
-      const t = globalMs / 1000;
-      const box = garden.textBox || { x0: 260, y0: 470, x1: 820, y1: 610, cx: 540, cy: 540, w: 560, h: 140 };
-      const r = this.rng((garden.seed || 42) * 8191 + 5);
-
-      // 1. Soft layered watercolor wash blobs behind lyrics
-      g.save();
-      for (let layer = 0; layer < 4; layer++) {
-        const bx = box.cx + (r() - 0.5) * box.w * 0.45 + Math.sin(t * 0.7 + layer) * 8;
-        const by = box.cy + offsetY + (r() - 0.5) * box.h * 0.4 + Math.cos(t * 0.6 + layer) * 6;
-        const rx = Math.max(140, box.w * (0.36 + r() * 0.22)) * (0.82 + 0.18 * env) * (1 + energy * 0.05);
-        const ry = Math.max(70, box.h * (0.52 + r() * 0.35)) * (0.82 + 0.18 * env);
-        const ph = r() * 6.28;
-        const pts = [];
-        for (let k = 0; k < 18; k++) {
-          const th = (k / 18) * Math.PI * 2;
-          const mod = 1 + 0.16 * Math.sin(th * 3 + ph) + 0.09 * Math.cos(th * 5 - ph);
-          pts.push([bx + Math.cos(th) * rx * mod, by + Math.sin(th) * ry * mod]);
+      const drawRibbon = (P, fr, maxW, col) => {
+        const nMax = Math.max(2, Math.floor((P.length - 1) * fr));
+        if (nMax < 2) return;
+        const up = [], dn = [];
+        for (let i = 0; i <= nMax; i++) {
+          const u = i / Math.max(1, nMax);
+          const p = P[i];
+          const nx = P[Math.min(P.length - 1, i + 1)], pr = P[Math.max(0, i - 1)];
+          const vx = nx[0] - pr[0], vy = nx[1] - pr[1];
+          const len = Math.hypot(vx, vy) || 1;
+          const px = -vy / len, py = vx / len;
+          const hw = Math.max(0.8, maxW * 0.5 * Math.sin(u * Math.PI) * (0.45 + 0.55 * Math.cos(u * Math.PI * 2.5) * Math.cos(u * Math.PI * 2.5)));
+          up.push([p[0] + px * hw, p[1] + py * hw]);
+          dn.push([p[0] - px * hw, p[1] - py * hw]);
         }
-        g.globalAlpha = (layer % 2 === 0 ? 0.14 : 0.11) * env;
-        B.fill(pts, layer % 2 === 0 ? pc.C.red : pc.C.blue);
-      }
-      g.restore();
+        B.fill([...up, ...dn.reverse()], col);
+      };
 
-      // 2. Sweeping hand-painted calligraphy brushstroke underline + dry splatter dots
-      const brushProg = Math.max(0, Math.min(1, localMs / 520));
-      const easeB = 1 - Math.pow(1 - brushProg, 4);
-      const swY = box.y1 + offsetY + garden.S * 0.28;
-      const swW = Math.max(240, box.w * 0.92);
-      const sx0 = box.cx - swW * 0.52;
-      const curEnd = sx0 + swW * easeB;
+      const drawLayer = layer => {
+        for (const l of activeLetters) {
+          if (l.ch === ' ') continue;
+          const kk = kd(l);
+          if (kk <= 0.01) continue;
+          const els = motifMap.get(l.id);
+          if (!els) continue;
+          const age = Math.max(0, localMs - l.b);
 
-      if (easeB > 0.03) {
-        g.save();
-        g.globalAlpha = 0.55 * env;
-        const nPts = 20;
-        const upper = [], lower = [];
-        for (let i = 0; i <= nPts; i++) {
-          const u = i / nPts;
-          const px = sx0 + (curEnd - sx0) * u;
-          const arch = Math.sin(u * Math.PI) * (-garden.S * 0.08);
-          const halfThick = Math.max(1.2, Math.sin(Math.pow(u, 0.7) * Math.PI) * garden.S * 0.095 * (1 + energy * 0.18));
-          upper.push([px, swY + arch - halfThick]);
-          lower.push([px, swY + arch + halfThick * 0.65]);
+          for (const e of els) {
+            if (e.layer !== layer) continue;
+
+            if (e.t === 'trace' || e.t === 'bolt' || e.t === 'seam') {
+              const fr = this.eo((age - e.d0) / e.dur) * kk;
+              if (fr <= 0.02) continue;
+              const P = e.pts.map(pt => xform(l, pt));
+              if (e.t === 'trace') {
+                this.strokeRange(B, P, 0, fr, pc.C.blue, S * 0.022);
+                if (fr > 0.25 && P.length >= 2) {
+                  const uPulse = ((t * e.pulseSpd + e.id * 0.37) % 1) * fr;
+                  const fIdx = uPulse * (P.length - 1);
+                  const si = Math.min(P.length - 2, Math.floor(fIdx));
+                  const sf = fIdx - si;
+                  const px = P[si][0] + (P[si + 1][0] - P[si][0]) * sf;
+                  const py = P[si][1] + (P[si + 1][1] - P[si][1]) * sf;
+                  g.save();
+                  g.globalAlpha *= kk * (0.75 + energy * 0.25);
+                  g.beginPath();
+                  g.arc(px, py, S * (0.036 + energy * 0.025), 0, Math.PI * 2);
+                  g.fillStyle = pc.C.line;
+                  g.fill();
+                  g.restore();
+                }
+              } else if (e.t === 'bolt') {
+                const lw = S * 0.024 * (e.w || 1) * (1 + energy * 0.45);
+                this.strokeRange(B, P, 0, fr, pc.C.red, lw);
+                this.strokeRange(B, P, 0, fr, pc.C.line, lw * 0.42);
+              } else {
+                // Kintsugi glowing gold/crimson seam
+                this.strokeRange(B, P, 0, fr, pc.C.red, S * 0.028);
+                this.strokeRange(B, P, 0, fr, pc.C.line, S * 0.013);
+              }
+            } else if (e.t === 'ribbon') {
+              const fr = this.eo((age - e.d0) / e.dur) * kk;
+              if (fr <= 0.04) continue;
+              const P = e.pts.map(pt => xform(l, pt));
+              drawRibbon(P, fr, e.w * S * (1 + energy * 0.14), pc.C.red);
+              this.strokeRange(B, P, 0, fr * 0.85, pc.C.line, Math.max(0.8, S * 0.012));
+            } else if (e.t === 'pad' || e.t === 'chip') {
+              const sc = this.spr((age - e.d0) / 520, 8, 14) * kk;
+              if (sc <= 0.05) continue;
+              const p = xform(l, [e.x, e.y]);
+              const r = e.r * S * sc * (1 + energy * 0.18);
+              g.save();
+              if (e.t === 'pad') {
+                g.beginPath();
+                g.arc(p[0], p[1], r, 0, Math.PI * 2);
+                g.fillStyle = pc.C.red;
+                g.fill();
+                g.beginPath();
+                g.arc(p[0], p[1], r * 0.45, 0, Math.PI * 2);
+                g.fillStyle = pc.bg;
+                g.fill();
+              } else {
+                g.translate(p[0], p[1]);
+                g.rotate(e.ang);
+                B.rect(-r, -r, r * 2, r * 2, pc.C.red);
+                B.rect(-r * 0.45, -r * 0.45, r * 0.9, r * 0.9, pc.C.line);
+              }
+              g.restore();
+            } else if (e.t === 'spark') {
+              const sc = this.spr((age - e.d0) / 480, 9, 14) * kk;
+              if (sc <= 0.05) continue;
+              const p = xform(l, [e.x, e.y]);
+              const r = e.r * S * sc * (1 + energy * 0.35);
+              const pts = [];
+              for (let k = 0; k < 8; k++) {
+                const th = e.rot + (k / 8) * Math.PI * 2;
+                const rd = (k % 2 === 0) ? r * 1.45 : r * 0.3;
+                pts.push([p[0] + Math.cos(th) * rd, p[1] + Math.sin(th) * rd]);
+              }
+              B.fill(pts, pc.C.line);
+            } else if (e.t === 'shard') {
+              const sc = this.spr((age - e.d0) / 620, 7.5, 13) * kk;
+              if (sc <= 0.05) continue;
+              const p = xform(l, [e.x, e.y]);
+              const r = e.r * S * sc * (1 + energy * 0.14);
+              const pts = [];
+              for (let k = 0; k < e.sides; k++) {
+                const th = e.rot + (k / e.sides) * Math.PI * 2 + (1 - Math.min(1, sc)) * 0.8;
+                pts.push([p[0] + Math.cos(th) * r, p[1] + Math.sin(th) * r]);
+              }
+              B.fill(pts, pc.C.red);
+              B.stroke([...pts, pts[0]], pc.C.line, Math.max(0.9, r * 0.14));
+            } else if (e.t === 'inkdot') {
+              const sc = this.spr((age - e.d0) / 480, 8, 13) * kk;
+              if (sc <= 0.05) continue;
+              const p = xform(l, [e.x, e.y]);
+              g.save();
+              g.beginPath();
+              g.arc(p[0], p[1], e.r * S * sc, 0, Math.PI * 2);
+              g.fillStyle = pc.C.red;
+              g.fill();
+              g.restore();
+            }
+          }
         }
-        B.fill([...upper, ...lower.reverse()], pc.C.red);
+      };
 
-        // Delicate dry-brush splatter droplets along tail
-        for (let d = 0; d < 10; d++) {
-          const du = r(), dx = sx0 + swW * (0.15 + du * 0.9);
-          if (dx > curEnd + 20) continue;
-          const dy = swY + (r() - 0.5) * garden.S * 0.42;
-          const dr = (1.8 + r() * 4.2) * env;
-          g.globalAlpha = (0.25 + r() * 0.35) * env;
-          g.beginPath();
-          g.arc(dx, dy, dr, 0, Math.PI * 2);
-          g.fillStyle = d % 3 === 0 ? pc.C.blue : pc.C.red;
-          g.fill();
-        }
-        g.restore();
-      }
-
-      this.renderLetters(g, B, activeLetters, garden.S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, garden.witherDur > 0, kd, pc, textAnim);
-    }
-
-    // -------------------------------------------------------------------------
-    // Scene Engine 6: Golden Lanterns & Depth Bokeh
-    // -------------------------------------------------------------------------
-    renderSceneLantern(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim) {
-      const env = this.cueEnvelope(localMs, garden.durMs, 520, 440);
-      const t = globalMs / 1000;
-      const r = this.rng((garden.seed || 42) * 6133 + 29);
-      const sc = Math.min(W, H) / 1080;
-
-      // 1. Out-of-focus depth bokeh orbs rising softly across background
-      g.save();
-      for (let i = 0; i < 20; i++) {
-        const period = 11000 + r() * 8000;
-        const ph = r() * period;
-        const u = ((globalMs + ph) % period) / period;
-        const bx = r() * W + Math.sin(u * 6 + i) * 18 * sc;
-        const by = (1.08 - u * 1.16) * H;
-        const br = (16 + r() * 38) * sc * (1 + energy * 0.14);
-        const edge = Math.min(1, u * 7, (1 - u) * 7);
-        const col = i % 3 === 0 ? pc.C.line : (i % 2 === 0 ? pc.C.red : pc.C.blue);
-
-        g.globalAlpha = (0.08 + r() * 0.1) * edge * (0.45 + 0.55 * env);
-        g.beginPath();
-        g.arc(bx, by, br, 0, Math.PI * 2);
-        g.fillStyle = col;
-        g.fill();
-
-        g.globalAlpha *= 1.4;
-        g.lineWidth = 1.5;
-        g.strokeStyle = col;
-        g.stroke();
-      }
-      g.restore();
-
-      // 2. Glowing sky lanterns floating gently skyward
-      g.save();
-      for (let i = 0; i < 9; i++) {
-        const period = 9500 + r() * 6500;
-        const ph = r() * period;
-        const u = ((globalMs + ph) % period) / period;
-        const lx = (0.08 + r() * 0.84) * W + Math.sin(u * 5 + i * 1.4) * 26 * sc;
-        const ly = (1.1 - u * 1.2) * H;
-        const ls = (18 + r() * 20) * sc;
-        const rot = Math.sin(t * 1.6 + i) * 0.08;
-        const edge = Math.min(1, u * 8, (1 - u) * 8);
-        const flicker = 0.84 + 0.16 * Math.sin(t * 9 + i * 2.1) + energy * 0.22;
-
-        g.save();
-        g.translate(lx, ly);
-        g.rotate(rot);
-
-        // Soft warm outer halo
-        g.globalAlpha = 0.18 * edge * flicker * (0.5 + 0.5 * env);
-        const halo = g.createRadialGradient(0, 0, ls * 0.1, 0, 0, ls * 1.85);
-        halo.addColorStop(0, pc.C.line);
-        halo.addColorStop(0.5, pc.C.red);
-        halo.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = halo;
-        g.beginPath();
-        g.arc(0, 0, ls * 1.85, 0, Math.PI * 2);
-        g.fill();
-
-        // Lantern paper silhouette (tapered warm trapezoid with arched crown)
-        g.globalAlpha = 0.72 * edge * (0.55 + 0.45 * env);
-        g.beginPath();
-        g.moveTo(-ls * 0.54, -ls * 0.65);
-        g.quadraticCurveTo(0, -ls * 0.92, ls * 0.54, -ls * 0.65);
-        g.lineTo(ls * 0.34, ls * 0.62);
-        g.lineTo(-ls * 0.34, ls * 0.62);
-        g.closePath();
-        g.fillStyle = pc.C.red;
-        g.fill();
-        g.lineWidth = 1.4;
-        g.strokeStyle = pc.C.line;
-        g.stroke();
-
-        // Inner flame glow core
-        g.globalAlpha = 0.9 * edge * Math.min(1, flicker);
-        g.beginPath();
-        g.ellipse(0, ls * 0.34, ls * 0.16, ls * 0.24, 0, 0, Math.PI * 2);
-        g.fillStyle = pc.C.line;
-        g.fill();
-        g.restore();
-      }
-      g.restore();
-
-      // 3. Rising golden ember sparks
-      g.save();
-      for (let i = 0; i < 24; i++) {
-        const period = 6000 + r() * 5000;
-        const ph = r() * period;
-        const u = ((globalMs + ph) % period) / period;
-        const sx = r() * W + Math.sin(u * 10 + i) * 14 * sc;
-        const sy = (1.05 - u * 1.1) * H;
-        const edge = Math.min(1, u * 10, (1 - u) * 10);
-        g.globalAlpha = (0.35 + 0.45 * Math.abs(Math.sin(t * 4 + i))) * edge;
-        g.beginPath();
-        g.arc(sx, sy, (1.8 + r() * 2.2) * sc, 0, Math.PI * 2);
-        g.fillStyle = i % 2 === 0 ? pc.C.line : pc.C.red;
-        g.fill();
-      }
-      g.restore();
-
-      this.renderLetters(g, B, activeLetters, garden.S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, garden.witherDur > 0, kd, pc, textAnim);
+      drawLayer(0);
+      const chromaShift = (mode === 'lightning' && energy > 0.62) ? Math.sin(t * 36) * 5 * (energy - 0.62) * 2.5 : 0;
+      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, Math.abs(chromaShift));
+      drawLayer(1);
     }
 
     renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap', sceneEngine = 'garden') {
@@ -1743,24 +1595,8 @@
         return Math.max(0, 1 - this.eo((localMs - l.d) / garden.witherDur));
       };
 
-      if (sceneEngine === 'cosmos') {
-        this.renderSceneCosmos(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim);
-        return;
-      }
-      if (sceneEngine === 'vinyl') {
-        this.renderSceneVinyl(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim);
-        return;
-      }
-      if (sceneEngine === 'cyber') {
-        this.renderSceneCyber(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim);
-        return;
-      }
-      if (sceneEngine === 'ink') {
-        this.renderSceneInk(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim);
-        return;
-      }
-      if (sceneEngine === 'lantern') {
-        this.renderSceneLantern(g, B, W, H, offsetY, garden, localMs, globalMs, pc, energy, activeLetters, kd, revealMode, textAnim);
+      if (sceneEngine && sceneEngine !== 'garden') {
+        this.renderWovenEngine(g, B, garden, sceneEngine, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim);
         return;
       }
 
