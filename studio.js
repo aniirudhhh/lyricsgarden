@@ -53,6 +53,7 @@
         betaIllusType: 'mixed',
         betaIllusAmt: 0.6,
         betaTheme: null,
+        exportFps: 60,
         customPal: { bg: '#0d0a09', flower: '#e6b86a', stem: '#7a5c38', text: '#fff5e4' },
         dirty: false,
         busy: false,
@@ -156,6 +157,7 @@
         chkLoop: document.getElementById('chk-loop'),
         activeBadge: document.getElementById('active-line-badge'),
         timecode: document.getElementById('timecode'),
+        exportFps: document.getElementById('export-fps'),
         btnExportVideo: document.getElementById('btn-export-video'),
         btnExportSilent: document.getElementById('btn-export-silent'),
         btnExportFrames: document.getElementById('btn-export-frames'),
@@ -271,6 +273,8 @@
       this.state.betaIllusType = 'mixed';
       this.state.betaIllusAmt = 0.6;
       this.state.betaTheme = null;
+      this.state.exportFps = 60;
+      if (this.el.exportFps) this.el.exportFps.value = '60';
       this.state.customPal = { bg: '#0d0a09', flower: '#e6b86a', stem: '#7a5c38', text: '#fff5e4' };
       this.state.dirty = false;
       this.currentSec = 0;
@@ -737,6 +741,10 @@
       });
   
       // Exports
+      this.el.exportFps.addEventListener('change', () => {
+        this.state.exportFps = parseInt(this.el.exportFps.value, 10) || 60;
+        this.checkEncoderCapability();
+      });
       this.el.btnExportVideo.addEventListener('click', () => this.exportVideo(true));
       this.el.btnExportSilent.addEventListener('click', () => this.exportVideo(false));
       this.el.btnExportFrames.addEventListener('click', () => this.exportFrames());
@@ -1787,29 +1795,36 @@
         this.el.encoderBadge.textContent = 'Muxer offline';
         return;
       }
-      const v = await this.findH264Config(1080, 1080);
+      const targetFps = this.state.exportFps || 60;
+      const v = await this.findH264Config(1080, 1080, targetFps);
       const a = await this.findAACConfig();
       if (v && a) {
-        this.el.encoderBadge.textContent = 'MP4 H.264 + AAC ready';
+        this.el.encoderBadge.textContent = `MP4 H.264 + AAC · ${v.framerate}fps`;
         this.el.encoderBadge.style.color = '#7fd18b';
       } else if (v) {
-        this.el.encoderBadge.textContent = 'Silent MP4 ready (no AAC)';
+        this.el.encoderBadge.textContent = `Silent MP4 ready (${v.framerate}fps, no AAC)`;
         this.el.encoderBadge.style.color = '#ffd23f';
       } else {
         this.el.encoderBadge.textContent = 'Fallback WebM';
       }
     }
   
-    async findH264Config(W, H) {
+    async findH264Config(W, H, fps = 60) {
       if (typeof VideoEncoder === 'undefined') return null;
-      const codecs = ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640028', 'avc1.4d4028', 'avc1.420028', 'avc1.42E01E'];
+      const codecs = [
+        'avc1.640032', 'avc1.4d0032', 'avc1.420032',
+        'avc1.64002a', 'avc1.4d002a', 'avc1.42002a',
+        'avc1.640028', 'avc1.4d4028', 'avc1.420028', 'avc1.42E01E'
+      ];
+      const bitrate = fps >= 60 ? 16_000_000 : 10_000_000;
       for (const codec of codecs) {
         try {
-          const cfg = { codec, width: W, height: H, bitrate: 10_000_000, framerate: 30 };
+          const cfg = { codec, width: W, height: H, bitrate, framerate: fps };
           const res = await VideoEncoder.isConfigSupported(cfg);
           if (res && res.supported) return cfg;
         } catch (e) {}
       }
+      if (fps > 30) return this.findH264Config(W, H, 30);
       return null;
     }
   
@@ -1840,8 +1855,9 @@
       const start = this.state.clipStart, end = this.state.clipEnd, dur = Math.max(1, end - start);
   
       // Prefer fast, universal H.264 + AAC MP4 export via WebCodecs + mp4-muxer
+      const reqFps = this.state.exportFps || 60;
       if (window.Mp4Muxer && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
-        const vCfg = await this.findH264Config(W, H);
+        const vCfg = await this.findH264Config(W, H, reqFps);
         const aCfg = withAudio ? await this.findAACConfig() : null;
         if (vCfg && (!withAudio || (aCfg && this.decodedAudioBuffer))) {
           return this.exportMP4(W, H, start, dur, vCfg, aCfg);
@@ -1856,10 +1872,10 @@
     }
   
     async exportMP4(W, H, start, dur, vCfg, aCfg) {
-      this.setExportBusy(true, 'Encoding MP4 (H.264' + (aCfg ? ' + AAC' : '') + ')…');
+      const fps = vCfg.framerate || this.state.exportFps || 60;
+      this.setExportBusy(true, `Encoding MP4 @ ${fps}fps (H.264` + (aCfg ? ' + AAC' : '') + ')…');
       const c = document.createElement('canvas'); c.width = W; c.height = H;
       const g = c.getContext('2d');
-      const fps = 30;
       const totalFrames = Math.max(1, Math.round(dur * fps));
   
       let videoEncoder = null;
@@ -1934,26 +1950,27 @@
         }
   
         const frameDurUs = Math.round(1_000_000 / fps);
+        const previewEvery = Math.max(3, Math.round(fps / 10));
         for (let i = 0; i < totalFrames; i++) {
           if (this.state.cancelExport || encoderErr) break;
           const sec = start + i / fps;
           this.drawFrameAt(g, W, H, sec);
-          if (i % 3 === 0) {
+          if (i % previewEvery === 0) {
             this.drawFrameAt(this.ctx, W, H, sec);
           }
           const vf = new VideoFrame(c, {
             timestamp: Math.round((i / fps) * 1_000_000),
             duration: frameDurUs
           });
-          videoEncoder.encode(vf, { keyFrame: i % 30 === 0 });
+          videoEncoder.encode(vf, { keyFrame: i % fps === 0 });
           vf.close();
   
           while (videoEncoder.encodeQueueSize > 6 && !this.state.cancelExport && !encoderErr) {
             await new Promise(r => setTimeout(r, 4));
           }
-          if (i % 6 === 0) {
+          if (i % 10 === 0) {
             const pct = Math.round((i / totalFrames) * 100);
-            this.el.exportStatus.textContent = `Encoding MP4 ${pct}% (${i}/${totalFrames})`;
+            this.el.exportStatus.textContent = `Encoding MP4 @ ${fps}fps · ${pct}% (${i}/${totalFrames})`;
             await new Promise(r => setTimeout(r, 0));
           }
         }
@@ -1968,7 +1985,7 @@
   
           const slug = (this.state.trackName || 'lyric-garden').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28);
           this.dl(new Blob([muxer.target.buffer], { type: 'video/mp4' }), `${slug}-${this.state.ratio.replace(':', 'x')}.mp4`);
-          this.setExportBusy(false, `Saved MP4 · ${W}×${H} · ${totalFrames} frames`);
+          this.setExportBusy(false, `Saved MP4 · ${W}×${H} · ${fps} fps · ${totalFrames} frames`);
         } else {
           this.setExportBusy(false, 'MP4 export cancelled');
         }
@@ -1988,7 +2005,8 @@
       const c = document.createElement('canvas'); c.width = W; c.height = H;
       const g = c.getContext('2d');
   
-      let stream = c.captureStream(30);
+      const fps = this.state.exportFps || 60;
+      let stream = c.captureStream(fps);
       if (withAudio) {
         this.ensureAudioGraph();
         const tracks = [...stream.getVideoTracks(), ...this.destNode.stream.getAudioTracks()];
@@ -2024,7 +2042,7 @@
         });
         this.audioEl.pause();
       } else {
-        const fps = 30, N = Math.round(dur * fps), t0 = performance.now();
+        const N = Math.round(dur * fps), t0 = performance.now();
         for (let i = 0; i < N; i++) {
           if (this.state.cancelExport) break;
           const sec = start + i / fps;
@@ -2057,7 +2075,7 @@
       const c = document.createElement('canvas'); c.width = W; c.height = H;
       const g = c.getContext('2d');
       const start = this.state.clipStart, dur = Math.max(1, this.state.clipEnd - start);
-      const fps = 30, N = Math.round(dur * fps), files = [];
+      const fps = this.state.exportFps || 60, N = Math.round(dur * fps), files = [];
   
       this.setExportBusy(true, `Rendering ${N} frames…`);
       for (let i = 0; i < N; i++) {
@@ -2071,7 +2089,7 @@
       if (!this.state.cancelExport) {
         const slug = (this.state.trackName || 'lyric-garden').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28);
         this.dl(this.zip(files), `${slug}-frames.zip`);
-        this.setExportBusy(false, `Saved ${N} PNG frames · 30 fps`);
+        this.setExportBusy(false, `Saved ${N} PNG frames · ${fps} fps`);
       } else {
         this.setExportBusy(false, 'Render cancelled');
       }

@@ -333,6 +333,13 @@
           <span class="lbl">6 · Export Clip</span>
           <span class="muted" id="encoder-badge" style="font-size:10px"></span>
         </div>
+        <div class="range-row">
+          <span class="muted" style="min-width:74px">Frame Rate</span>
+          <select class="inp" id="export-fps" style="padding:6px 8px;font-size:11px">
+            <option value="60" selected>60 fps (Smooth · Default)</option>
+            <option value="30">30 fps (Fast · Smaller)</option>
+          </select>
+        </div>
         <button class="btn btn-primary" id="btn-export-video" type="button">Export MP4 (with Audio)</button>
         <div class="grid-2">
           <button class="btn" id="btn-export-silent" type="button">Silent MP4</button>
