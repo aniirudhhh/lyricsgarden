@@ -47,7 +47,6 @@
         wmOpacity: 0.55,
         wmSize: 24,
         flowerStyle: 'rose',
-        betaScene: 'garden',
         betaTextAnim: 'snap',
         betaFlies: false,
         betaIllus: false,
@@ -139,7 +138,6 @@
         wmSize: document.getElementById('wm-size'),
         wmSizeVal: document.getElementById('wm-size-val'),
         btnBetaReset: document.getElementById('btn-beta-reset'),
-        betaScene: document.getElementById('beta-scene'),
         betaFlower: document.getElementById('beta-flower'),
         betaTextAnim: document.getElementById('beta-text-anim'),
         chkBetaFlies: document.getElementById('chk-beta-flies'),
@@ -269,7 +267,6 @@
       this.state.wmOpacity = 0.55;
       this.state.wmSize = 24;
       this.state.flowerStyle = 'rose';
-      this.state.betaScene = 'garden';
       this.state.betaTextAnim = 'snap';
       this.state.betaFlies = false;
       this.state.betaIllus = false;
@@ -310,10 +307,7 @@
       this.el.wmOpacityVal.textContent = '55%';
       this.el.wmSize.value = '24';
       this.el.wmSizeVal.textContent = '24 px';
-      this.el.betaScene.value = 'garden';
       this.el.betaFlower.value = 'rose';
-      this.el.betaFlower.disabled = false;
-      this.el.betaFlower.style.opacity = '';
       this.el.betaTextAnim.value = 'snap';
       this.el.chkBetaFlies.checked = false;
       this.el.chkBetaIllus.checked = false;
@@ -606,12 +600,6 @@
       });
   
       // 5. Beta Lab controls
-      this.el.betaScene.addEventListener('change', () => {
-        this.state.betaScene = this.el.betaScene.value;
-        const isGarden = this.state.betaScene === 'garden';
-        this.el.betaFlower.disabled = !isGarden;
-        this.el.betaFlower.style.opacity = isGarden ? '' : '0.45';
-      });
       this.el.betaFlower.addEventListener('change', () => {
         this.state.flowerStyle = this.el.betaFlower.value;
       });
@@ -657,17 +645,13 @@
       bindCustomCol(this.el.ctText, 'text');
       this.el.btnBetaReset.addEventListener('click', () => {
         this.state.flowerStyle = 'rose';
-        this.state.betaScene = 'garden';
         this.state.betaTextAnim = 'snap';
         this.state.betaFlies = false;
         this.state.betaIllus = false;
         this.state.betaIllusType = 'mixed';
         this.state.betaIllusAmt = 0.6;
         this.state.betaTheme = null;
-        this.el.betaScene.value = 'garden';
         this.el.betaFlower.value = 'rose';
-        this.el.betaFlower.disabled = false;
-        this.el.betaFlower.style.opacity = '';
         this.el.betaTextAnim.value = 'snap';
         this.el.chkBetaFlies.checked = false;
         this.el.chkBetaIllus.checked = false;
@@ -1616,7 +1600,7 @@
         const localMs = tMs - cue.startMs;
         this.engine.renderCue(
           g, garden, localMs, sec * 1000, pc, energy, this.state.reveal, this.state.wither, offsetY,
-          this.state.flowerStyle, this.state.betaFlies, W, H, this.state.betaTextAnim, this.state.betaScene
+          this.state.flowerStyle, this.state.betaFlies, W, H, this.state.betaTextAnim
         );
       } else if (!this.cues.length && g === this.ctx) {
         g.save();
