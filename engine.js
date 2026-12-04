@@ -1256,330 +1256,28 @@
       }
     }
 
-    // Build orthogonal + 45deg PCB trace between two S-unit points
-    orthoRoute(a, b, r) {
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      const adx = Math.abs(dx), ady = Math.abs(dy);
-      const pts = [a];
-      const diag = Math.min(adx, ady) * (0.4 + r() * 0.4);
-      const sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
-      if (r() < 0.5) {
-        const midX = a[0] + sx * Math.max(0, adx - diag);
-        if (Math.abs(midX - a[0]) > 0.01) pts.push([midX, a[1]]);
-        if (diag > 0.01) pts.push([midX + sx * diag, a[1] + sy * diag]);
-      } else {
-        const midY = a[1] + sy * Math.max(0, ady - diag);
-        if (Math.abs(midY - a[1]) > 0.01) pts.push([a[0], midY]);
-        if (diag > 0.01) pts.push([a[0] + sx * diag, midY + sy * diag]);
-      }
-      pts.push(b);
-      return pts;
-    }
-
-    // Build jagged fractal lightning polyline between two points
-    fractalBolt(a, b, r, disp = 0.14, depth = 3) {
-      let pts = [a, b];
-      let d = disp;
-      for (let step = 0; step < depth; step++) {
-        const next = [pts[0]];
-        for (let i = 0; i < pts.length - 1; i++) {
-          const p = pts[i], q = pts[i + 1];
-          const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-          const vx = q[0] - p[0], vy = q[1] - p[1];
-          const len = Math.hypot(vx, vy) || 1;
-          const off = (r() - 0.5) * 2 * d;
-          next.push([mx - (vy / len) * off, my + (vx / len) * off]);
-          next.push(q);
-        }
-        pts = next;
-        d *= 0.55;
-      }
-      return pts;
-    }
-
-    getWovenMotifs(garden, mode) {
-      if (!garden._woven) garden._woven = {};
-      if (garden._woven[mode]) return garden._woven[mode];
-      const map = new Map();
-      const L = garden.letters;
-      const S = garden.S || 60;
-
-      for (let i = 0; i < L.length; i++) {
-        const l = L[i];
-        if (l.ch === ' ') continue;
-        const r = this.rng((l.ws ^ Math.imul(l.wi + 7, 2654435761)) + mode.charCodeAt(0) * 97);
-        const w = (l.tw || S * 0.6) / S;
-        const snap = v => Math.round(v * 12) / 12;
-        const inX = () => (r() - 0.5) * w * 0.76;
-        const els = [];
-        let uid = 0;
-
-        if (mode === 'circuit') {
-          const nBus = w > 1.1 ? Math.min(4, Math.round(w * 1.1)) : 2;
-          for (let k = 0; k < nBus; k++) {
-            const x0 = snap(w > 1.1 ? ((k + 0.5) / nBus - 0.5) * w * 0.72 : inX());
-            const up = k === 0 || r() < 0.72;
-            const y0 = snap(-r() * 0.42);
-            const y1 = snap(up ? (-0.78 - r() * 0.58) : (0.18 + r() * 0.42));
-            const x1 = snap(x0 + (r() - 0.5) * 0.55);
-            const pts = this.orthoRoute([x0, y0], [x1, y1], r);
-            const layer = r() < 0.42 ? 1 : 0;
-            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer, d0: 25 + k * 75, dur: 240 + r() * 160, pulseSpd: 0.9 + r() * 0.8 });
-            const nodeKind = r() < 0.34 ? 'chip' : 'pad';
-            els.push({ t: nodeKind, id: l.id * 100 + (uid++), x: x1, y: y1, r: 0.065 + r() * 0.055, ang: (Math.floor(r() * 4) * Math.PI) / 2, layer: r() < 0.55 ? 1 : layer, d0: 190 + k * 75 });
-          }
-          if (l.prev) {
-            const pw = (l.prev.tw || S * 0.6) / S;
-            const px = -(pw + w) / 2;
-            const yA = snap(-0.15 - r() * 0.45), yB = snap(-0.15 - r() * 0.45);
-            const pts = this.orthoRoute([inX(), yA], [px + (r() - 0.5) * 0.2, yB], r);
-            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer: r() < 0.45 ? 1 : 0, d0: 60, dur: 220, pulseSpd: 1.2 });
-          }
-          if (l.wi === 0 || l.cutRel != null) {
-            const side = l.cutRel != null ? 1 : -1;
-            const pts = this.orthoRoute([side * w * 0.32, snap(-0.2 - r() * 0.3)], [side * (w * 0.45 + 0.35 + r() * 0.3), snap(-0.35 - r() * 0.45)], r);
-            const endPt = pts[pts.length - 1];
-            els.push({ t: 'trace', id: l.id * 100 + (uid++), pts, layer: 1, d0: 90, dur: 250, pulseSpd: 1.1 });
-            els.push({ t: 'chip', id: l.id * 100 + (uid++), x: endPt[0], y: endPt[1], r: 0.085, ang: 0, layer: 1, d0: 250 });
-          }
-        } else if (mode === 'lightning') {
-          const nArc = w > 1.1 ? 3 : 2;
-          for (let k = 0; k < nArc; k++) {
-            const x0 = inX(), y0 = -0.1 - r() * 0.45;
-            const ang = -Math.PI / 2 + (r() - 0.5) * 2.1;
-            const len = 0.55 + r() * 0.55;
-            const x1 = x0 + Math.cos(ang) * len, y1 = y0 + Math.sin(ang) * len;
-            const pts = this.fractalBolt([x0, y0], [x1, y1], r, 0.14, 3);
-            const layer = k === 0 ? 1 : (r() < 0.5 ? 1 : 0);
-            els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts, layer, d0: k * 60, dur: 170 + r() * 90, w: 1 });
-            if (r() < 0.65) {
-              const mid = pts[Math.floor(pts.length * 0.5)];
-              const bAng = ang + (r() < 0.5 ? 1 : -1) * (0.55 + r() * 0.4);
-              const sub = this.fractalBolt(mid, [mid[0] + Math.cos(bAng) * len * 0.48, mid[1] + Math.sin(bAng) * len * 0.48], r, 0.09, 2);
-              els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts: sub, layer, d0: k * 60 + 70, dur: 150, w: 0.62 });
-            }
-            els.push({ t: 'spark', id: l.id * 100 + (uid++), x: x1, y: y1, r: 0.07 + r() * 0.06, rot: r() * 3.14, layer: 1, d0: k * 60 + 90 });
-          }
-          if (l.prev) {
-            const pw = (l.prev.tw || S * 0.6) / S;
-            const px = -(pw + w) / 2;
-            const pts = this.fractalBolt([inX() * 0.6, -0.25 - r() * 0.35], [px, -0.25 - r() * 0.35], r, 0.11, 3);
-            els.push({ t: 'bolt', id: l.id * 100 + (uid++), pts, layer: r() < 0.6 ? 1 : 0, d0: 50, dur: 160, w: 0.85 });
-          }
-        } else if (mode === 'kintsugi') {
-          const nSeam = w > 1.1 ? 3 : 2;
-          for (let k = 0; k < nSeam; k++) {
-            const x0 = inX(), y0 = -0.1 - r() * 0.48;
-            const segs = 3 + Math.floor(r() * 2);
-            const pts = [[x0, y0]];
-            let cx = x0, cy = y0, ang = -Math.PI / 2 + (r() - 0.5) * 2.4;
-            for (let s = 0; s < segs; s++) {
-              ang += (r() - 0.5) * 1.15;
-              const step = 0.22 + r() * 0.22;
-              cx += Math.cos(ang) * step; cy += Math.sin(ang) * step;
-              pts.push([cx, cy]);
-            }
-            const layer = k === 0 ? 1 : (r() < 0.45 ? 1 : 0);
-            els.push({ t: 'seam', id: l.id * 100 + (uid++), pts, layer, d0: k * 70, dur: 240 });
-            els.push({ t: 'shard', id: l.id * 100 + (uid++), x: cx, y: cy, r: 0.1 + r() * 0.12, rot: ang, ph: r() * 6.28, sides: 3 + (uid % 2), layer: r() < 0.6 ? 1 : 0, d0: k * 70 + 130 });
-          }
-          if (l.prev && r() < 0.8) {
-            const pw = (l.prev.tw || S * 0.6) / S;
-            const px = -(pw + w) / 2;
-            const y0 = -0.2 - r() * 0.4, y1 = -0.2 - r() * 0.4;
-            const mx = px * 0.5, my = (y0 + y1) * 0.5 + (r() - 0.5) * 0.25;
-            els.push({ t: 'seam', id: l.id * 100 + (uid++), pts: [[inX() * 0.5, y0], [mx, my], [px, y1]], layer: 1, d0: 60, dur: 200 });
-          }
-        } else if (mode === 'calligraphy') {
-          // Graceful sweeping broad-nib flourishes threading across/under letters
-          const dirSign = (l.wi % 2 === 0) ? -1 : 1;
-          const arch = this.bez(
-            [-w * 0.48, -0.08 - r() * 0.25],
-            [-w * 0.15, dirSign < 0 ? -0.95 - r() * 0.35 : 0.22 + r() * 0.25],
-            [w * 0.25, dirSign < 0 ? -0.9 - r() * 0.3 : 0.18 + r() * 0.25],
-            [w * 0.52 + (l.cutRel != null ? 0.35 : 0.08), -0.35 + dirSign * 0.25],
-            28
-          );
-          els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: arch, w: 0.08 + r() * 0.04, layer: r() < 0.4 ? 1 : 0, d0: 20, dur: 360 });
-          if (l.wi === 0 || l.cutRel != null || w > 1.1) {
-            const side = l.cutRel != null ? 1 : -1;
-            const sw = this.bez(
-              [side * w * 0.35, -0.15],
-              [side * (w * 0.7 + 0.25), -0.65],
-              [side * (w * 0.9 + 0.35), 0.15],
-              [side * (w * 0.35), 0.32 + r() * 0.18],
-              30
-            );
-            els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: sw, w: 0.095, layer: 1, d0: 80, dur: 420 });
-            const endPt = sw[sw.length - 1];
-            els.push({ t: 'inkdot', id: l.id * 100 + (uid++), x: endPt[0] + side * 0.14, y: endPt[1] - 0.05, r: 0.045, layer: 1, d0: 280 });
-          }
-          if (l.prev && r() < 0.75) {
-            const pw = (l.prev.tw || S * 0.6) / S;
-            const px = -(pw + w) / 2;
-            const loop = this.bez(
-              [0, -0.2 - r() * 0.3],
-              [-w * 0.2, -0.75 - r() * 0.25],
-              [px + 0.15, 0.15],
-              [px, -0.25 - r() * 0.25],
-              24
-            );
-            els.push({ t: 'ribbon', id: l.id * 100 + (uid++), pts: loop, w: 0.065, layer: r() < 0.5 ? 1 : 0, d0: 50, dur: 300 });
-          }
-        }
-
-        map.set(l.id, els);
-      }
-      garden._woven[mode] = map;
-      return map;
-    }
-
-    // Shared renderer for custom per-letter woven engines (circuit, lightning, kintsugi, calligraphy)
-    renderWovenEngine(g, B, garden, mode, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim) {
-      const motifMap = this.getWovenMotifs(garden, mode);
+    renderLyricArt(g, B, garden, genre, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim) {
       const S = garden.S;
-      const t = globalMs / 1000;
-      const phase = t * 2.1;
+      const E = { S, C: pc.C, energy, localMs, globalMs };
+      const wrapped = [];
+      for (const l of activeLetters) {
+        if (l.ch === ' ') continue;
+        const kVal = kd(l);
+        if (kVal <= 0.01) continue;
+        wrapped.push({
+          x: l.x,
+          y: l.y + offsetY,
+          tw: l.tw,
+          b: l.b,
+          kk: 1 - kVal,
+          cutRel: l.cutRel,
+          prev: l.prev ? { x: l.prev.x, y: l.prev.y + offsetY, tw: l.prev.tw } : null
+        });
+      }
 
-      const xform = (l, p) => {
-        const px = l.x + p[0] * S, py = l.y + p[1] * S;
-        const h = Math.max(0, (l.y - py) / S);
-        const sway = (mode === 'calligraphy') ? Math.sin(phase + l.x * 0.005 + h) * S * (0.015 + energy * 0.03) * h : 0;
-        const jit = (mode === 'lightning') ? Math.sin(Math.floor(globalMs / 95) * 7.3 + l.id) * S * (0.012 + energy * 0.035) * h : 0;
-        return [px + sway + jit, py + offsetY + (mode === 'lightning' ? jit * 0.5 : 0)];
-      };
-
-      const drawRibbon = (P, fr, maxW, col) => {
-        const nMax = Math.max(2, Math.floor((P.length - 1) * fr));
-        if (nMax < 2) return;
-        const up = [], dn = [];
-        for (let i = 0; i <= nMax; i++) {
-          const u = i / Math.max(1, nMax);
-          const p = P[i];
-          const nx = P[Math.min(P.length - 1, i + 1)], pr = P[Math.max(0, i - 1)];
-          const vx = nx[0] - pr[0], vy = nx[1] - pr[1];
-          const len = Math.hypot(vx, vy) || 1;
-          const px = -vy / len, py = vx / len;
-          const hw = Math.max(0.8, maxW * 0.5 * Math.sin(u * Math.PI) * (0.45 + 0.55 * Math.cos(u * Math.PI * 2.5) * Math.cos(u * Math.PI * 2.5)));
-          up.push([p[0] + px * hw, p[1] + py * hw]);
-          dn.push([p[0] - px * hw, p[1] - py * hw]);
-        }
-        B.fill([...up, ...dn.reverse()], col);
-      };
-
-      const drawLayer = layer => {
-        for (const l of activeLetters) {
-          if (l.ch === ' ') continue;
-          const kk = kd(l);
-          if (kk <= 0.01) continue;
-          const els = motifMap.get(l.id);
-          if (!els) continue;
-          const age = Math.max(0, localMs - l.b);
-
-          for (const e of els) {
-            if (e.layer !== layer) continue;
-
-            if (e.t === 'trace' || e.t === 'bolt' || e.t === 'seam') {
-              const fr = this.eo((age - e.d0) / e.dur) * kk;
-              if (fr <= 0.02) continue;
-              const P = e.pts.map(pt => xform(l, pt));
-              if (e.t === 'trace') {
-                this.strokeRange(B, P, 0, fr, pc.C.blue, S * 0.022);
-                if (fr > 0.25 && P.length >= 2) {
-                  const uPulse = ((t * e.pulseSpd + e.id * 0.37) % 1) * fr;
-                  const fIdx = uPulse * (P.length - 1);
-                  const si = Math.min(P.length - 2, Math.floor(fIdx));
-                  const sf = fIdx - si;
-                  const px = P[si][0] + (P[si + 1][0] - P[si][0]) * sf;
-                  const py = P[si][1] + (P[si + 1][1] - P[si][1]) * sf;
-                  g.save();
-                  g.globalAlpha *= kk * (0.75 + energy * 0.25);
-                  g.beginPath();
-                  g.arc(px, py, S * (0.036 + energy * 0.025), 0, Math.PI * 2);
-                  g.fillStyle = pc.C.line;
-                  g.fill();
-                  g.restore();
-                }
-              } else if (e.t === 'bolt') {
-                const lw = S * 0.024 * (e.w || 1) * (1 + energy * 0.45);
-                this.strokeRange(B, P, 0, fr, pc.C.red, lw);
-                this.strokeRange(B, P, 0, fr, pc.C.line, lw * 0.42);
-              } else {
-                // Kintsugi glowing gold/crimson seam
-                this.strokeRange(B, P, 0, fr, pc.C.red, S * 0.028);
-                this.strokeRange(B, P, 0, fr, pc.C.line, S * 0.013);
-              }
-            } else if (e.t === 'ribbon') {
-              const fr = this.eo((age - e.d0) / e.dur) * kk;
-              if (fr <= 0.04) continue;
-              const P = e.pts.map(pt => xform(l, pt));
-              drawRibbon(P, fr, e.w * S * (1 + energy * 0.14), pc.C.red);
-              this.strokeRange(B, P, 0, fr * 0.85, pc.C.line, Math.max(0.8, S * 0.012));
-            } else if (e.t === 'pad' || e.t === 'chip') {
-              const sc = this.spr((age - e.d0) / 520, 8, 14) * kk;
-              if (sc <= 0.05) continue;
-              const p = xform(l, [e.x, e.y]);
-              const r = e.r * S * sc * (1 + energy * 0.18);
-              g.save();
-              if (e.t === 'pad') {
-                g.beginPath();
-                g.arc(p[0], p[1], r, 0, Math.PI * 2);
-                g.fillStyle = pc.C.red;
-                g.fill();
-                g.beginPath();
-                g.arc(p[0], p[1], r * 0.45, 0, Math.PI * 2);
-                g.fillStyle = pc.bg;
-                g.fill();
-              } else {
-                g.translate(p[0], p[1]);
-                g.rotate(e.ang);
-                B.rect(-r, -r, r * 2, r * 2, pc.C.red);
-                B.rect(-r * 0.45, -r * 0.45, r * 0.9, r * 0.9, pc.C.line);
-              }
-              g.restore();
-            } else if (e.t === 'spark') {
-              const sc = this.spr((age - e.d0) / 480, 9, 14) * kk;
-              if (sc <= 0.05) continue;
-              const p = xform(l, [e.x, e.y]);
-              const r = e.r * S * sc * (1 + energy * 0.35);
-              const pts = [];
-              for (let k = 0; k < 8; k++) {
-                const th = e.rot + (k / 8) * Math.PI * 2;
-                const rd = (k % 2 === 0) ? r * 1.45 : r * 0.3;
-                pts.push([p[0] + Math.cos(th) * rd, p[1] + Math.sin(th) * rd]);
-              }
-              B.fill(pts, pc.C.line);
-            } else if (e.t === 'shard') {
-              const sc = this.spr((age - e.d0) / 620, 7.5, 13) * kk;
-              if (sc <= 0.05) continue;
-              const p = xform(l, [e.x, e.y]);
-              const r = e.r * S * sc * (1 + energy * 0.14);
-              const pts = [];
-              for (let k = 0; k < e.sides; k++) {
-                const th = e.rot + (k / e.sides) * Math.PI * 2 + (1 - Math.min(1, sc)) * 0.8;
-                pts.push([p[0] + Math.cos(th) * r, p[1] + Math.sin(th) * r]);
-              }
-              B.fill(pts, pc.C.red);
-              B.stroke([...pts, pts[0]], pc.C.line, Math.max(0.9, r * 0.14));
-            } else if (e.t === 'inkdot') {
-              const sc = this.spr((age - e.d0) / 480, 8, 13) * kk;
-              if (sc <= 0.05) continue;
-              const p = xform(l, [e.x, e.y]);
-              g.save();
-              g.beginPath();
-              g.arc(p[0], p[1], e.r * S * sc, 0, Math.PI * 2);
-              g.fillStyle = pc.C.red;
-              g.fill();
-              g.restore();
-            }
-          }
-        }
-      };
-
-      drawLayer(0);
-      const chromaShift = (mode === 'lightning' && energy > 0.62) ? Math.sin(t * 36) * 5 * (energy - 0.62) * 2.5 : 0;
-      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim, Math.abs(chromaShift));
-      drawLayer(1);
+      for (const gl of wrapped) LyricArt.draw(genre, g, gl, 0, E);
+      this.renderLetters(g, B, activeLetters, S, offsetY, localMs, globalMs, garden.durMs, energy, revealMode, witherEnabled, kd, pc, textAnim);
+      for (const gl of wrapped) LyricArt.draw(genre, g, gl, 1, E);
     }
 
     renderCue(g, garden, localMs, globalMs, palObj, energy, revealMode, witherEnabled, offsetY, flowerStyle = 'rose', betaFlies = false, W = 1080, H = 1080, textAnim = 'snap', sceneEngine = 'garden') {
@@ -1595,8 +1293,8 @@
         return Math.max(0, 1 - this.eo((localMs - l.d) / garden.witherDur));
       };
 
-      if (sceneEngine && sceneEngine !== 'garden') {
-        this.renderWovenEngine(g, B, garden, sceneEngine, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim);
+      if (sceneEngine && sceneEngine !== 'garden' && LyricArt.has(sceneEngine)) {
+        this.renderLyricArt(g, B, garden, sceneEngine, activeLetters, localMs, globalMs, pc, energy, revealMode, witherEnabled, offsetY, kd, textAnim);
         return;
       }
 
@@ -1772,5 +1470,208 @@
     }
   }
 
+  /* LyricArt - Genre-based Letter-Woven Art Engines (non-botanical) */
+  const LyricArt = (() => {
+    const TAU = Math.PI * 2;
+    const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const ease = t => 1 - Math.pow(1 - t, 3);
+    const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7 + 19.19) * 43758.5453; return s - Math.floor(s); };
+    const prog = (l, E, dur, delay = 0) => ease(clamp((E.localMs - l.b - delay) / dur));
+
+    function open(ctx, l, E) {
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.scale(E.S, E.S);
+      ctx.globalAlpha = Math.max(0, 1 - (l.kk || 0));
+      ctx.lineCap = ctx.lineJoin = 'round';
+    }
+
+    function back(l, E) {
+      const p = l.prev; if (!p) return null;
+      const dy = (p.y - l.y) / E.S;
+      if (Math.abs(dy) > 0.6) return null;
+      return { dx: (p.x - l.x) / E.S, dy, pw: p.tw / E.S };
+    }
+
+    // 1) HIP-HOP / TRAP - "Goldchain"
+    const chain = {
+      draw(ctx, l, L, E) {
+        const p = prog(l, E, 560); if (p <= 0) return;
+        const S = E.S, w = l.tw / S, kk = l.kk || 0, en = E.energy, bk = back(l, E);
+        open(ctx, l, E);
+        const ax = bk ? bk.dx : -w / 2 - 0.22, ay = (bk ? bk.dy : 0) - 0.36, bx = 0, by = -0.36;
+        const dist = Math.hypot(bx - ax, by - ay);
+        const sag = (0.08 + 0.14 * dist) * (1 - 0.5 * en) + 0.45 * kk +
+                    0.035 * en * Math.sin(E.globalMs * 0.022 + l.x * 0.013);
+        const n = Math.max(4, Math.round(dist / 0.085));
+        const P = u => [lerp(ax, bx, u), lerp(ay, by, u) + sag * 4 * u * (1 - u)];
+        for (let i = 0; i < n; i++) {
+          const u = (i + 0.5) / n; if (u > p) break;
+          const face = i % 2 === 0; if ((face ? 1 : 0) !== L) continue;
+          const [x, y] = P(u), [x1, y1] = P(Math.min(1, u + 0.02)), [x0, y0] = P(Math.max(0, u - 0.02));
+          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(y1 - y0, x1 - x0));
+          if (face) {
+            ctx.beginPath(); ctx.ellipse(0, 0, 0.062, 0.034, 0, 0, TAU);
+            ctx.lineWidth = 0.017; ctx.strokeStyle = E.C.line; ctx.stroke();
+            ctx.globalAlpha *= 0.35 + 0.65 * en;
+            ctx.beginPath(); ctx.ellipse(0, 0, 0.062, 0.034, 0, Math.PI * 1.1, Math.PI * 1.5);
+            ctx.lineWidth = 0.004; ctx.strokeStyle = E.C.text; ctx.stroke();
+          } else {
+            ctx.beginPath(); ctx.ellipse(0, 0, 0.066, 0.012, 0, 0, TAU);
+            ctx.fillStyle = E.C.line; ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (l.cutRel && p > 0.95 && L === 1) {
+          ctx.translate(0, 0.03);
+          ctx.rotate(0.3 * en * Math.sin(E.globalMs * 0.012 + l.x * 0.02) + 0.04 * Math.sin(E.globalMs * 0.0015));
+          ctx.strokeStyle = E.C.line; ctx.lineWidth = 0.012;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 0.16); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, 0.15); ctx.lineTo(0.05, 0.21); ctx.lineTo(0, 0.31); ctx.lineTo(-0.05, 0.21); ctx.closePath();
+          ctx.fillStyle = E.C.red; ctx.fill(); ctx.strokeStyle = E.C.text; ctx.lineWidth = 0.008; ctx.stroke();
+        }
+        ctx.restore();
+      }
+    };
+
+    // 2) LO-FI / SAD - "Loose Tape"
+    const tape = {
+      draw(ctx, l, L, E) {
+        const p = prog(l, E, 650); if (p <= 0) return;
+        const S = E.S, w = l.tw / S, kk = l.kk || 0, en = E.energy, t = E.globalMs, bk = back(l, E);
+        open(ctx, l, E);
+        const left = bk ? Math.min(bk.dx + bk.pw / 2, -w / 2) : -w / 2 - 0.1;
+        const right = w / 2 + (l.cutRel ? 0.26 : 0), span = Math.max(0.08, right - left), xl = left + span * p;
+        const A = x => l.x / S + x;
+        const Y = x => -0.4 + 0.17 * Math.sin(A(x) * 4.2 + t * 0.0007) + 0.05 * Math.sin(A(x) * 11.3 - t * 0.0011) +
+                       0.012 * Math.sin(t * 0.031 + A(x) * 40) * (0.3 + en) + kk * (0.3 + 0.15 * Math.sin(x * 4));
+        const T = x => A(x) * 7.5 + t * 0.0009;
+        const HW = x => 0.055 * (0.12 + 0.88 * Math.abs(Math.cos(T(x)))) * (x > w / 2 ? clamp(1 - (x - w / 2) / 0.26) : 1);
+        const N = Math.max(3, Math.ceil(span / 0.035));
+        for (let i = 0; i < N; i++) {
+          const x0 = left + span * i / N, x1 = left + span * (i + 1) / N; if (x0 > xl) break;
+          const xm = (x0 + x1) / 2;
+          if ((Math.cos(A(xm) * 2.1 + 1.3) > 0 ? 1 : 0) !== L) continue;
+          const y0 = Y(x0), y1 = Y(x1), dx = x1 - x0, dy = y1 - y0, ln = Math.hypot(dx, dy) || 1, nx = -dy / ln, ny = dx / ln;
+          const h0 = HW(x0), h1 = HW(x1);
+          ctx.beginPath();
+          ctx.moveTo(x0 + nx * h0, y0 + ny * h0); ctx.lineTo(x1 + nx * h1, y1 + ny * h1);
+          ctx.lineTo(x1 - nx * h1, y1 - ny * h1); ctx.lineTo(x0 - nx * h0, y0 - ny * h0); ctx.closePath();
+          const col = Math.cos(T(xm)) > 0 ? E.C.line : E.C.blue;
+          ctx.fillStyle = ctx.strokeStyle = col; ctx.lineWidth = 0.0035; ctx.fill(); ctx.stroke();
+        }
+        if (l.cutRel && p > 0.9 && L === 1) {
+          const q = ((t * 0.00022 + hash(l.x)) % 1), tx = right - 0.03, ty = Y(right) + 0.04 + q * 0.55, r = 0.022 * (1 - q * 0.4);
+          ctx.globalAlpha *= (1 - q) * 0.9;
+          ctx.beginPath(); ctx.moveTo(tx, ty - 2.4 * r); ctx.lineTo(tx + r * 0.9, ty - r * 0.35);
+          ctx.arc(tx, ty, r, -0.37, Math.PI + 0.37); ctx.closePath(); ctx.fillStyle = E.C.blue; ctx.fill();
+        }
+        ctx.restore();
+      }
+    };
+
+    // 3) EDM / SYNTHWAVE - "Neon Arc"
+    const arc = {
+      draw(ctx, l, L, E) {
+        const p = prog(l, E, 420); if (p <= 0) return;
+        const S = E.S, w = l.tw / S, kk = l.kk || 0, en = E.energy, t = E.globalMs, bk = back(l, E);
+        open(ctx, l, E); const a = ctx.globalAlpha;
+        if (L === 0) {
+          const nb = Math.max(3, Math.round(w / 0.055)), bw = w / nb, st = 0.034;
+          for (let j = 0; j < nb; j++) {
+            const x = -w / 2 + j * bw, hz = hash(j, l.x);
+            const k = 0.3 + 0.7 * Math.abs(Math.sin(t * (0.004 + 0.007 * hz) + hz * 9));
+            const c = Math.floor((0.06 + (0.1 + 0.3 * en) * k) * p * (1 - 0.8 * kk) / st);
+            for (let s = 0; s < c; s++) { ctx.fillStyle = s === c - 1 ? E.C.red : E.C.blue; ctx.fillRect(x + bw * 0.15, -0.8 - (s + 1) * st, bw * 0.7, st * 0.72); }
+            ctx.globalAlpha = a * 0.25; ctx.fillStyle = E.C.blue;
+            for (let s = 0; s < Math.ceil(c * 0.5); s++) ctx.fillRect(x + bw * 0.15, 0.08 + s * st, bw * 0.7, st * 0.72);
+            ctx.globalAlpha = a;
+          }
+        }
+        if (bk) {
+          const ax = bk.dx, ay = bk.dy - 0.4, bx = 0, by = -0.4, m = 12, step = Math.floor(t / 70), amp = 0.04 + 0.15 * en;
+          const vis = Math.max(1, Math.floor(p * m));
+          ctx.beginPath();
+          for (let i = 0; i <= vis; i++) {
+            const u = i / m, o = (hash(i, step * 7.3 + l.x) - 0.5) * 2 * amp * Math.sin(Math.PI * u);
+            const x = lerp(ax, bx, u), y = lerp(ay, by, u) + o;
+            i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          }
+          if (L === 0) { ctx.globalAlpha = a * (0.18 + 0.3 * en); ctx.lineWidth = 0.07; ctx.strokeStyle = E.C.blue; ctx.stroke(); }
+          else {
+            ctx.globalAlpha = a * (0.4 + 0.6 * en);
+            ctx.lineWidth = 0.03; ctx.strokeStyle = E.C.red; ctx.stroke();
+            ctx.lineWidth = 0.01; ctx.strokeStyle = E.C.text; ctx.stroke();
+          }
+        }
+        if (L === 1) {
+          const y = -0.76 * ((t * 0.0009 + hash(l.x, 3)) % 1);
+          ctx.globalAlpha = a * 0.8 * p; ctx.strokeStyle = E.C.red; ctx.lineWidth = 0.012;
+          ctx.beginPath(); ctx.moveTo(-w / 2, y); ctx.lineTo(w / 2, y); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    };
+
+    // 4) SUFI / DEVOTIONAL - "Zikr Braid"
+    const braid = {
+      draw(ctx, l, L, E) {
+        const p = prog(l, E, 600); if (p <= 0) return;
+        const S = E.S, w = l.tw / S, kk = l.kk || 0, en = E.energy, t = E.globalMs, bk = back(l, E);
+        open(ctx, l, E);
+        const left = bk ? Math.min(bk.dx + bk.pw / 2, -w / 2) : -w / 2 - 0.08, right = w / 2 + (l.cutRel ? 0.08 : 0);
+        const span = Math.max(0.08, right - left), xl = left + span * p, N = Math.max(3, Math.ceil(span / 0.03));
+        const cy = 0.075 + 0.1 * kk, amp = 0.06 * (1 - 0.5 * kk) * (1 + 0.25 * en);
+        const ph = x => (l.x / E.S + x) * 9 + t * 0.0004;
+        const Y = (x, s) => cy + amp * Math.sin(ph(x) + s * Math.PI);
+        for (let s = 0; s < 2; s++) for (let i = 0; i < N; i++) {
+          const x0 = left + span * i / N, x1 = left + span * (i + 1) / N; if (x0 > xl) break;
+          if ((Math.cos(ph((x0 + x1) / 2) + s * Math.PI) > 0 ? 1 : 0) !== L) continue;
+          ctx.beginPath(); ctx.moveTo(x0, Y(x0, s)); ctx.lineTo(x1, Y(x1, s));
+          ctx.strokeStyle = E.C.line; ctx.lineWidth = 0.046; ctx.stroke();
+          ctx.strokeStyle = s ? E.C.blue : E.C.red; ctx.lineWidth = 0.028; ctx.stroke();
+        }
+        if (bk && L === 0) {
+          const ax = bk.dx, ay = bk.dy - 0.78, bx = 0, by = -0.78, dist = Math.abs(bx - ax), lift = -(0.1 + 0.05 * dist);
+          const P = u => [lerp(ax, bx, u), lerp(ay, by, u) + lift * 4 * u * (1 - u)];
+          ctx.strokeStyle = E.C.line; ctx.lineWidth = 0.006; ctx.beginPath();
+          for (let i = 0; i <= 12; i++) { const u = (i / 12) * p, q = P(u); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }
+          ctx.stroke();
+          for (let j = 0; j < 5; j++) {
+            const u = (j + 1) / 6; if (u > p) break;
+            const q = P(u), r = 0.03 * (1 + 0.4 * en * Math.max(0, Math.sin(t * 0.012 - j * 1.1)));
+            ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, TAU); ctx.fillStyle = j % 2 ? E.C.red : E.C.line; ctx.fill();
+            ctx.strokeStyle = E.C.text; ctx.lineWidth = 0.006; ctx.stroke();
+          }
+        }
+        if (l.cutRel && L === 1 && p > 0.5) {
+          const q = clamp((p - 0.5) * 2), R = 0.14 * (1 + 0.1 * en), h = R * Math.SQRT1_2, per = 8 * h;
+          ctx.translate(0, -1.0); ctx.rotate(t * 0.0003 + en * 0.15);
+          ctx.setLineDash([per * q, per]); ctx.lineWidth = 0.014;
+          for (let k = 0; k < 2; k++) {
+            ctx.strokeStyle = k ? E.C.line : E.C.red;
+            ctx.beginPath(); ctx.rect(-h, -h, 2 * h, 2 * h); ctx.stroke();
+            ctx.rotate(Math.PI / 4);
+          }
+          ctx.setLineDash([]); ctx.beginPath(); ctx.arc(0, 0, 0.018 * q, 0, TAU); ctx.fillStyle = E.C.text; ctx.fill();
+        }
+        ctx.restore();
+      }
+    };
+
+    const ENGINES = { chain, tape, arc, braid };
+    const GENRES = { hiphop: 'chain', lofi: 'tape', edm: 'arc', sufi: 'braid' };
+    return {
+      ENGINES, GENRES,
+      has(name) { return Boolean(ENGINES[GENRES[name] || name]); },
+      draw(genre, ctx, l, layer, E) {
+        const eng = ENGINES[GENRES[genre] || genre];
+        if (eng) eng.draw(ctx, l, layer, E);
+      }
+    };
+  })();
+
+  window.LyricArt = LyricArt;
   window.GardenEngine = GardenEngine;
 })();
